@@ -1,0 +1,49 @@
+{
+  "name": "catchwright",
+  "version": "0.1.0",
+  "description": "An agent writes tests for your pull request; mutation testing decides which ones you keep.",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "bin": {
+    "catchwright": "dist/src/bin.js"
+  },
+  "files": [
+    "dist/src",
+    "standards",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "lint": "eslint .",
+    "test": "tsc -p . && node --test --experimental-test-coverage --test-coverage-include=\"dist/src/**\" --test-coverage-lines=85 --test-coverage-branches=75 --test-coverage-functions=85 \"dist/test/**/*.test.js\"",
+    "check": "npm run lint && npm test",
+    "prepublishOnly": "npm run check"
+  },
+  "keywords": [
+    "testing",
+    "unit-tests",
+    "mutation-testing",
+    "ai",
+    "agents",
+    "pull-requests",
+    "test-generation",
+    "copilot",
+    "claude"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

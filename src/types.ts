@@ -1,0 +1,93 @@
+// Shared shapes. Every module talks in these, so adapters, the harness and the
+// report agree on what a change, a test run and a mutant are.
+
+export type Lang = 'typescript' | 'python' | 'java' | 'go' | 'rust';
+
+/** Lines added or changed in each source file, 1-based, in the head version. */
+export type ChangedLines = Map<string, number[]>;
+
+/** A command to run, never through a shell: argv[0] is the program. */
+export interface Cmd {
+  argv: string[];
+  cwd: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export interface ExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  ms: number;
+}
+
+export type MutantStatus = 'killed' | 'survived' | 'no_coverage' | 'timeout' | 'error';
+
+/** One mutation the tool applied to a changed line, and what the tests did about it. */
+export interface Mutant {
+  /** Stable across runs on the same source: file, line, column or index, mutator. */
+  id: string;
+  file: string;
+  line: number;
+  mutator: string;
+  /** What the mutated code looks like, when the tool reports it. */
+  replacement?: string;
+  status: MutantStatus;
+}
+
+export interface MutationRun {
+  tool: string;
+  ms: number;
+  mutants: Mutant[];
+}
+
+export interface TestRun {
+  passed: boolean;
+  ms: number;
+  /** The last lines of output, for the report when a run fails. */
+  tail: string;
+}
+
+/** A tool the adapter needs, and how to install it when it is missing. */
+export interface ToolCheck {
+  name: string;
+  present: boolean;
+  install: string;
+}
+
+export interface AdapterContext {
+  root: string;
+  /** Hard limit for one tool invocation. */
+  timeoutMs: number;
+  /**
+   * Commands the user set in the config, by purpose. `test` replaces the runner
+   * (files are appended); `suite` replaces only the full-suite run.
+   */
+  overrides: { test?: string[]; suite?: string[]; mutate?: string[] };
+  log: (msg: string) => void;
+}
+
+/**
+ * One per language. An adapter knows how the language names its tests, how to
+ * run them, and how to run the language's standard mutation tool on changed lines only.
+ */
+export interface Adapter {
+  readonly lang: Lang;
+  /** The mutation tool's name, as the report shows it. */
+  readonly mutationTool: string;
+  /** True for a source file of this language (tests included). */
+  owns(file: string): boolean;
+  /** True for a test file: never mutated, and the only kind of file the agent may add. */
+  isTestFile(file: string): boolean;
+  /** True when the project at root is built the way this adapter expects. */
+  detect(root: string): boolean;
+  /** Where new tests go and how they are named, written for the agent. */
+  testGuide(root: string, sources: string[]): string;
+  /** The project's full test suite, or only the given test files. */
+  testCommand(ctx: AdapterContext, files?: string[]): Cmd;
+  /** Mutation testing on the changed lines, with the tests currently in the tree. */
+  mutate(ctx: AdapterContext, changed: ChangedLines): Promise<MutationRun>;
+  /** Tools this adapter needs on PATH. */
+  tools(ctx: AdapterContext): Promise<ToolCheck[]>;
+}

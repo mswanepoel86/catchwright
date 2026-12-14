@@ -1,0 +1,27 @@
+[package]
+name = "alpha-core"   # the published name
+version = "0.1.0"
+edition = "2021"
+description = '''
+Multi-line text that looks like a table:
+[package]
+name = "not-this"
+'''
+autotests = false
+
+[lib]
+name = "alpha"
+
+[dependencies]
+serde = "1"
+
+[dev-dependencies]
+rstest = "0.18"
+insta.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies.proptest]
+version = "1"
+
+[[test]]
+path = "tests/lib.rs"
+name = "integration"

@@ -1,0 +1,181 @@
+# Catchwright's test-writing standard.
+#
+# Each clause says what good looks like, why, and how it is checked. A clause at
+# level "gate" is enforced by the harness: a test that breaks it is not kept,
+# whatever the agent says. A clause at level "advisory" goes into the agent's
+# prompt and into reviews; the harness can't check it mechanically.
+#
+# Projects add their own clauses in .catchwright/standards.yaml (same shape).
+# The format follows the clause style of the seikika standards project
+# (statement, reason, check, worked examples).
+version: 1
+clauses:
+  - id: CW-ADD-ONLY
+    level: gate
+    title: The writer only adds test files
+    statement: >-
+      The agent may create new test files. It may not change, move or delete
+      any existing file, source or test.
+    why: >-
+      A test that passes because the code or an old test was edited proves
+      nothing about the change under review.
+    check: >-
+      The harness compares the working tree before and after the agent. Edits
+      to existing files are reverted, and new files that are not test files
+      are removed.
+    examples:
+      - situation: The agent adds src/parse.catchwright.spec.ts.
+        expect: pass
+        reason: A new test file, named the way the project names tests.
+      - situation: The agent fixes a typo in src/parse.ts so its test passes.
+        expect: fail
+        reason: Source edits are reverted; the test is then judged on the real code.
+
+  - id: CW-STABLE
+    level: gate
+    title: Kept tests pass every time
+    statement: >-
+      Each kept test file passes on every one of the configured repeated runs
+      (10 by default) against the unchanged code.
+    why: >-
+      A flaky test costs more trust than it adds coverage, and a mutant it
+      "kills" may only be noise.
+    check: The harness runs each new test file N times; one failure drops the file.
+    examples:
+      - situation: A test passes 10 of 10 runs.
+        expect: pass
+        reason: Stable on this machine and this code.
+      - situation: A test depends on the wall clock and fails 1 run in 10.
+        expect: fail
+        reason: Dropped as flaky.
+
+  - id: CW-SUITE
+    level: gate
+    title: The whole suite still passes
+    statement: The project's full test suite passes with the kept tests present.
+    why: >-
+      New tests that clash with existing ones (shared names, global state,
+      ports) break the build for everyone else.
+    check: The harness runs the full suite once after the flake runs.
+    examples:
+      - situation: A new Go test reuses a helper name already in the package.
+        expect: fail
+        reason: The package no longer compiles, so the suite fails.
+
+  - id: CW-EARNS
+    level: gate
+    title: Every kept test catches a bug the old tests missed
+    statement: >-
+      Tests are kept only if, together, they catch at least one mutant on the
+      changed lines that the existing tests let survive. With pruning on, each
+      kept file must catch one on its own that the others don't.
+    why: >-
+      Tests that catch nothing new are maintenance cost with no added
+      protection. Mutants are the stand-in for the bugs a future edit could
+      introduce in exactly the lines that changed.
+    check: >-
+      The harness runs the language's mutation tool on the changed lines
+      before and after, and compares mutant by mutant.
+    examples:
+      - situation: Before, 3 of 12 mutants survive; with the new tests, 1 survives.
+        expect: pass
+        reason: The tests catch 2 bugs the old tests missed.
+      - situation: All 12 mutants were already caught by the existing tests.
+        expect: fail
+        reason: Nothing to add; the run reports the change is already well tested.
+
+  - id: CW-BEHAVIOUR
+    level: advisory
+    title: Test what the code promises, through its real interface
+    statement: >-
+      Call the code the way its users do and assert on what they can observe:
+      return values, errors, output, state they can read. Don't reach into
+      private fields or mock the unit under test.
+    why: >-
+      Tests tied to internals break on every refactor and still miss bugs a
+      user would hit.
+    check: Reviewer reads the test and asks whether a user could write the same calls.
+    examples:
+      - situation: A test calls the exported parse() and checks the returned date.
+        expect: pass
+        reason: Behaviour through the public API.
+      - situation: A test asserts that a private cache map has 2 entries.
+        expect: fail
+        reason: An implementation detail; any refactor breaks it.
+
+  - id: CW-EXACT
+    level: advisory
+    title: Assert exact values where behaviour is defined
+    statement: >-
+      Prefer equality on the precise expected value over "is truthy", "is not
+      null" or "does not throw".
+    why: Loose assertions let most mutants through, which is exactly what this tool measures.
+    check: The mutation score on changed lines.
+    examples:
+      - situation: expect(round(2.5)).toBe(3)
+        expect: pass
+        reason: Pins the value.
+      - situation: expect(round(2.5)).toBeDefined()
+        expect: fail
+        reason: Passes for almost any mutant.
+
+  - id: CW-REQUIREMENTS
+    level: advisory
+    title: Tie tests to what the change is for
+    statement: >-
+      Read the issue and the diff first, write down the acceptance criteria and
+      the edge cases the diff handles, and give each criterion at least one test.
+      Name each test after the behaviour it pins.
+    why: >-
+      Tests written from the requirement still catch the bug when the
+      implementation is wrong; tests written from the code copy its mistakes.
+    check: Reviewer maps test names back to criteria.
+    examples:
+      - situation: "Test name: rejects an empty header name with a 400 error."
+        expect: pass
+        reason: States the behaviour.
+      - situation: "Test name: test1."
+        expect: fail
+        reason: Says nothing about what broke when it fails.
+
+  - id: CW-TRUTH
+    level: advisory
+    title: Never assert a bug
+    statement: >-
+      Every assertion must hold on the current code. When the code looks wrong
+      against the issue, don't write a test that locks the wrong behaviour in;
+      report it as a suspected bug instead.
+    why: >-
+      A test that enshrines a bug makes the later fix look like a regression.
+      A suspected bug is worth more to the reviewer than another passing test.
+    check: The agent lists suspected bugs in its notes; the report shows them.
+    examples:
+      - situation: The issue says empty input returns [], the code returns null.
+        expect: pass
+        reason: Reported as a suspected bug, with no test asserting null.
+
+  - id: CW-HERMETIC
+    level: advisory
+    title: No clock, network, randomness or order dependence
+    statement: >-
+      Tests use fixed inputs, injected or frozen time, seeded randomness, and
+      no network. They don't depend on running before or after another test.
+    why: These are the usual causes of flaky tests.
+    check: The CW-STABLE repeated runs catch most of what slips through.
+    examples:
+      - situation: A test sleeps 50 ms waiting for a timer.
+        expect: fail
+        reason: Use the framework's fake timers instead.
+
+  - id: CW-HOUSE-STYLE
+    level: advisory
+    title: Fit in with the project's own tests
+    statement: >-
+      Use the test framework, assertion library, helpers and file layout the
+      project already uses. Add no dependencies.
+    why: Reviewers merge tests that look like theirs; a new framework is a second decision.
+    check: Reviewer compares with the neighbouring test files the guide lists.
+    examples:
+      - situation: The project uses testify; the new test uses testify's require.
+        expect: pass
+        reason: Same tools as the neighbours.

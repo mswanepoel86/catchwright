@@ -1,0 +1,405 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  addDevCommand,
+  guardTree,
+  installed,
+  isTestFile,
+  listTestFiles,
+  loadStrykerConfig,
+  mutatePatterns,
+  mutateTargets,
+  owns,
+  packageManager,
+  parseStrykerReport,
+  readProject,
+  runnerArgs,
+  runPrefix,
+  strykerConfig,
+  strykerPlugins,
+  suggestTestPath,
+  testRunner,
+  typeCheckGlob,
+  typescriptAdapter as adapter,
+  usesPnp,
+} from '../src/adapters/typescript.js';
+import type { StrykerReport } from '../src/adapters/typescript.js';
+import type { AdapterContext } from '../src/types.js';
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'test', 'fixtures', 'typescript');
+
+const made: string[] = [];
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A throwaway project: path -> contents. */
+function project(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'cw-ts-test-'));
+  made.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+function ctxFor(root: string, overrides: AdapterContext['overrides'] = {}, timeoutMs = 60_000): AdapterContext {
+  return { root, timeoutMs, overrides, log: () => undefined };
+}
+
+const pkg = (o: object): string => JSON.stringify(o);
+
+test('owns JavaScript and TypeScript sources of every flavour', () => {
+  for (const f of ['src/a.ts', 'a.tsx', 'b.js', 'c.jsx', 'd.mjs', 'e.cjs', 'f.mts', 'g.cts', 'types.d.ts']) assert.equal(owns(f), true, f);
+  for (const f of ['a.py', 'README.md', 'package.json', 'a.vue', 'tsconfig.json']) assert.equal(owns(f), false, f);
+});
+
+test('isTestFile follows the usual JS/TS test conventions', () => {
+  const tests = [
+    'src/a.test.ts',
+    'src/a.spec.tsx',
+    'src/a.test.mjs',
+    'src/__tests__/a.ts',
+    'test/helpers.js',
+    'tests/unit/a.ts',
+    'packages/x/test/a.js',
+    'src/__mocks__/fs.ts',
+    'app.e2e-spec.ts',
+    'types.test-d.ts',
+    'vitest.config.mts',
+    'jest.config.js',
+    'jest.setup.ts',
+    'vitest.setup.ts',
+    'src/setupTests.ts',
+    'stryker.config.mjs',
+    'vitest.workspace.ts',
+  ];
+  for (const f of tests) assert.equal(isTestFile(f), true, f);
+  for (const f of ['src/a.ts', 'src/latest.ts', 'src/contest/a.ts', 'src/testing.ts', 'vite.config.ts', 'a.test.py', 'test/data.json']) {
+    assert.equal(isTestFile(f), false, f);
+  }
+});
+
+test('packageManager reads packageManager first, then lockfiles', () => {
+  const root = project({ 'yarn.lock': '' });
+  assert.equal(packageManager(root, { packageManager: 'pnpm@9.0.0' }), 'pnpm');
+  assert.equal(packageManager(root, {}), 'yarn');
+  assert.equal(packageManager(project({ 'pnpm-lock.yaml': '' }), {}), 'pnpm');
+  assert.equal(packageManager(project({ 'bun.lockb': '' }), {}), 'bun');
+  assert.equal(packageManager(project({ 'package-lock.json': '{}' }), {}), 'npm');
+  assert.equal(packageManager(project({}), {}), 'npm');
+});
+
+test("usesPnp: Yarn 2+ defaults to Plug'n'Play unless nodeLinker says otherwise", () => {
+  assert.equal(usesPnp(project({ '.pnp.cjs': '' })), true);
+  assert.equal(usesPnp(project({ '.yarnrc.yml': 'yarnPath: .yarn/releases/yarn-4.cjs\n' })), true);
+  assert.equal(usesPnp(project({ '.yarnrc.yml': 'nodeLinker: "pnp"\n' })), true);
+  assert.equal(usesPnp(project({ '.yarnrc.yml': 'nodeLinker: node-modules\n' })), false);
+  assert.equal(usesPnp(project({ '.yarnrc.yml': "nodeLinker: 'pnpm'\n" })), false);
+  assert.equal(usesPnp(project({ '.yarnrc': 'x' })), false);
+});
+
+test('testRunner prefers the test script, then dependencies, then config files', () => {
+  const empty = project({});
+  assert.equal(testRunner(empty, { scripts: { test: 'vitest --coverage' }, devDependencies: { jest: '1' } }), 'vitest');
+  assert.equal(testRunner(empty, { scripts: { test: 'NODE_OPTIONS=x jest --ci' } }), 'jest');
+  assert.equal(testRunner(empty, { devDependencies: { vitest: '3' } }), 'vitest');
+  assert.equal(testRunner(empty, { dependencies: { jest: '29' } }), 'jest');
+  assert.equal(testRunner(empty, { jest: { testEnvironment: 'node' } }), 'jest');
+  assert.equal(testRunner(project({ 'vitest.config.mts': '' }), {}), 'vitest');
+  assert.equal(testRunner(project({ 'jest.config.ts': '' }), {}), 'jest');
+  assert.equal(testRunner(empty, { scripts: { test: 'mocha' }, devDependencies: { mocha: '10' } }), undefined);
+});
+
+test('readProject and detect: vitest or jest with a package.json', () => {
+  const pnp = project({ 'package.json': pkg({ scripts: { test: 'vitest' }, packageManager: 'yarn@4.12.0' }), '.yarnrc.yml': 'x: 1\n' });
+  assert.deepEqual(readProject(pnp), { pm: 'yarn', pnp: true, runner: 'vitest', pkg: { scripts: { test: 'vitest' }, packageManager: 'yarn@4.12.0' }, vmModules: false });
+  assert.equal(readProject(project({ 'package.json': pkg({ scripts: { test: 'node --experimental-vm-modules node_modules/.bin/jest' } }) }))?.vmModules, true);
+  assert.equal(readProject(project({})), undefined);
+  assert.equal(adapter.detect(pnp), true);
+  assert.equal(adapter.detect(project({ 'package.json': pkg({ scripts: { test: 'mocha' } }) })), false);
+  assert.equal(adapter.detect(project({ 'setup.py': '' })), false);
+});
+
+test('runPrefix runs the project-installed binary through its package manager', () => {
+  assert.deepEqual(runPrefix('npm'), ['npx', '--no']);
+  assert.deepEqual(runPrefix('bun'), ['npx', '--no']);
+  assert.deepEqual(runPrefix('pnpm'), ['pnpm', 'exec']);
+  assert.deepEqual(runPrefix('yarn'), ['yarn']);
+  assert.deepEqual(runnerArgs('vitest', ['a.test.ts']), { base: ['vitest', 'run'], extra: ['a.test.ts'] });
+  assert.deepEqual(runnerArgs('jest'), { base: ['jest', '--ci'], extra: [] });
+  assert.deepEqual(runnerArgs('jest', ['a.test.js']), { base: ['jest', '--ci'], extra: ['--runTestsByPath', 'a.test.js'] });
+});
+
+test('testCommand: full suite, chosen files, ESM jest, and the user override', () => {
+  const vitest = project({ 'package.json': pkg({ scripts: { test: 'vitest' } }), 'yarn.lock': '' });
+  assert.deepEqual(adapter.testCommand(ctxFor(vitest)).argv, ['yarn', 'vitest', 'run']);
+  const files = adapter.testCommand(ctxFor(vitest), ['src/a.test.ts']);
+  assert.deepEqual(files.argv, ['yarn', 'vitest', 'run', 'src/a.test.ts']);
+  assert.equal(files.cwd, vitest);
+  assert.equal(files.timeoutMs, 60_000);
+  assert.equal(files.env?.CI, '1');
+
+  const jest = project({ 'package.json': pkg({ scripts: { test: 'node --experimental-vm-modules node_modules/.bin/jest' } }), 'pnpm-lock.yaml': '' });
+  const j = adapter.testCommand(ctxFor(jest), ['src/a.test.js']);
+  assert.deepEqual(j.argv, ['pnpm', 'exec', 'jest', '--ci', '--runTestsByPath', 'src/a.test.js']);
+  assert.equal(j.env?.NODE_OPTIONS, '--experimental-vm-modules');
+
+  assert.deepEqual(adapter.testCommand(ctxFor(vitest, { test: ['npm', 'run', 'unit', '--'] }), ['x.test.ts']).argv, ['npm', 'run', 'unit', '--', 'x.test.ts']);
+  assert.deepEqual(adapter.testCommand(ctxFor(project({})), ['a.test.js']).argv, ['npm', 'test', '--', 'a.test.js']);
+});
+
+test('mutateTargets keeps non-test, non-declaration JS/TS sources', () => {
+  const changed = new Map([
+    ['src/a.ts', [1, 2]],
+    ['src/a.test.ts', [3]],
+    ['src/types.d.ts', [4]],
+    ['README.md', [5]],
+    ['src/empty.ts', []],
+    ['lib/b.mjs', [7]],
+  ]);
+  assert.deepEqual([...mutateTargets(changed).keys()], ['src/a.ts', 'lib/b.mjs']);
+});
+
+test("mutatePatterns uses Stryker's file:start-end ranges", () => {
+  const t = new Map([
+    ['src/a.ts', [9, 3, 4, 5]],
+    ['src/b.ts', [1]],
+  ]);
+  assert.deepEqual(mutatePatterns(t), ['src/a.ts:3-5', 'src/a.ts:9-9', 'src/b.ts:1-1']);
+});
+
+test('typeCheckGlob covers only the mutated files', () => {
+  assert.equal(typeCheckGlob(['src/a.ts']), 'src/a.ts');
+  assert.equal(typeCheckGlob(['src/a.ts', 'src/b.ts']), '{src/a.ts,src/b.ts}');
+  assert.equal(typeCheckGlob(['src/[id].ts']), false);
+  assert.equal(typeCheckGlob([]), false);
+});
+
+test('strykerPlugins names the runner and checker plugins explicitly', () => {
+  assert.deepEqual(strykerPlugins('vitest', undefined), ['@stryker-mutator/vitest-runner']);
+  assert.deepEqual(strykerPlugins('jest', ['typescript']), ['@stryker-mutator/jest-runner', '@stryker-mutator/typescript-checker']);
+  assert.deepEqual(strykerPlugins('command', []), []);
+});
+
+test("strykerConfig keeps the project's options but forces scope, output and in-place mode", () => {
+  const plan = { runner: 'vitest' as const, mutate: ['src/a.ts:1-2'], files: ['src/a.ts'], tmp: '/scratch', vmModules: false };
+  const c = strykerConfig({}, plan);
+  assert.equal(c.testRunner, 'vitest');
+  assert.deepEqual(c.plugins, ['@stryker-mutator/vitest-runner']);
+  assert.equal(c.coverageAnalysis, 'perTest');
+  assert.deepEqual(c.mutate, ['src/a.ts:1-2']);
+  assert.equal(c.inPlace, true);
+  assert.equal(c.incremental, false);
+  assert.deepEqual(c.reporters, ['json']);
+  assert.deepEqual(c.jsonReporter, { fileName: join('/scratch', 'mutation.json') });
+  assert.equal(c.tempDirName, join('/scratch', 'stryker-tmp'));
+  assert.equal(c.disableTypeChecks, 'src/a.ts');
+  assert.equal(c.testRunnerNodeArgs, undefined);
+
+  const base = { testRunner: 'jest', plugins: ['./my-plugin.js'], coverageAnalysis: 'all', mutate: ['src/**'], reporters: ['dashboard'], jest: { projectType: 'custom' }, inPlace: false };
+  const merged = strykerConfig(base, { ...plan, vmModules: true });
+  assert.equal(merged.testRunner, 'jest');
+  assert.deepEqual(merged.plugins, ['./my-plugin.js']);
+  assert.equal(merged.coverageAnalysis, 'all');
+  assert.deepEqual(merged.jest, { projectType: 'custom' });
+  assert.deepEqual(merged.mutate, ['src/a.ts:1-2']);
+  assert.deepEqual(merged.reporters, ['json']);
+  assert.equal(merged.inPlace, true);
+  assert.deepEqual(merged.testRunnerNodeArgs, ['--experimental-vm-modules']);
+});
+
+test('loadStrykerConfig reads JSON and module configs, and falls back on a broken one', async () => {
+  assert.deepEqual(await loadStrykerConfig(project({}), () => undefined), {});
+  assert.deepEqual(await loadStrykerConfig(project({ 'stryker.config.json': pkg({ testRunner: 'jest' }) }), () => undefined), { testRunner: 'jest' });
+  const mjs = project({ 'stryker.config.mjs': 'export default { concurrency: 2 };\n' });
+  assert.deepEqual(await loadStrykerConfig(mjs, () => undefined), { concurrency: 2 });
+  const logs: string[] = [];
+  assert.deepEqual(await loadStrykerConfig(project({ '.stryker.conf.mjs': 'throw new Error("boom");\n' }), (m) => logs.push(m)), {});
+  assert.match(logs[0] ?? '', /could not load \.stryker\.conf\.mjs/);
+  assert.deepEqual(await loadStrykerConfig(project({ 'stryker.conf.json': '[1]' }), (m) => logs.push(m)), {});
+  assert.match(logs[1] ?? '', /does not export an options object/);
+});
+
+test('parseStrykerReport reads a recorded es-toolkit run (vitest, Yarn PnP)', () => {
+  const report = JSON.parse(readFileSync(join(FIXTURES, 'stryker-es-toolkit-1893.json'), 'utf8')) as StrykerReport;
+  const mutants = parseStrykerReport(report, '/elsewhere');
+  assert.equal(mutants.length, 42);
+  const count = (s: string): number => mutants.filter((m) => m.status === s).length;
+  assert.deepEqual([count('killed'), count('survived'), count('no_coverage')], [38, 2, 2]);
+  assert.equal(new Set(mutants.map((m) => m.id)).size, 42);
+  const at41 = mutants.filter((m) => m.file === 'src/compat/math/maxBy.ts' && m.line === 41 && m.mutator === 'ConditionalExpression');
+  assert.deepEqual(
+    at41.map((m) => [m.id, m.replacement, m.status]),
+    [
+      ['src/compat/math/maxBy.ts:41:7:ConditionalExpression:1', 'false', 'survived'],
+      ['src/compat/math/maxBy.ts:41:7:ConditionalExpression:2', 'true', 'killed'],
+    ],
+  );
+  const block = mutants.find((m) => m.id === 'src/compat/math/maxBy.ts:41:27:BlockStatement');
+  assert.deepEqual(block, { id: 'src/compat/math/maxBy.ts:41:27:BlockStatement', file: 'src/compat/math/maxBy.ts', line: 41, mutator: 'BlockStatement', replacement: '{}', status: 'no_coverage' });
+});
+
+test("parseStrykerReport ids don't depend on the order Stryker lists mutants in", () => {
+  const report = JSON.parse(readFileSync(join(FIXTURES, 'stryker-es-toolkit-1893.json'), 'utf8')) as StrykerReport;
+  const reversed: StrykerReport = { ...report, files: Object.fromEntries(Object.entries(report.files).map(([f, d]) => [f, { mutants: [...d.mutants].reverse() }])) };
+  const key = (r: StrykerReport): string[] => parseStrykerReport(r, '/x').map((m) => `${m.id}=${m.status}:${m.replacement ?? ''}`);
+  assert.deepEqual(key(reversed), key(report));
+});
+
+test('parseStrykerReport maps every status and makes absolute paths repo-relative', () => {
+  const loc = (line: number, column: number) => ({ start: { line, column }, end: { line, column: column + 3 } });
+  const report: StrykerReport = {
+    projectRoot: '/repo',
+    files: {
+      '/repo/src/a.ts': {
+        mutants: [
+          { mutatorName: 'A', status: 'Timeout', location: loc(1, 1) },
+          { mutatorName: 'B', status: 'CompileError', location: loc(2, 1) },
+          { mutatorName: 'C', status: 'RuntimeError', location: loc(3, 1) },
+          { mutatorName: 'D', status: 'Ignored', location: loc(4, 1) },
+          { mutatorName: 'E', status: 'Pending', location: loc(5, 1) },
+          { mutatorName: 'F', status: 'SomethingNew', location: loc(6, 1) },
+        ],
+      },
+    },
+  };
+  const mutants = parseStrykerReport(report, '/ignored');
+  assert.deepEqual(
+    mutants.map((m) => [m.id, m.status, 'replacement' in m]),
+    [
+      ['src/a.ts:1:1:A', 'timeout', false],
+      ['src/a.ts:2:1:B', 'error', false],
+      ['src/a.ts:3:1:C', 'error', false],
+      ['src/a.ts:5:1:E', 'error', false],
+      ['src/a.ts:6:1:F', 'error', false],
+    ],
+  );
+  const noRoot = parseStrykerReport({ files: { '/r/lib/b.js': report.files['/repo/src/a.ts'] ?? { mutants: [] } } }, '/r');
+  assert.equal(noRoot[0]?.file, 'lib/b.js');
+});
+
+test('guardTree puts rewritten files back and removes leftovers, keeping what was there', () => {
+  const root = project({ 'src/a.ts': 'original\n', 'reports/keep.txt': 'mine' });
+  const guard = guardTree(root, ['src/a.ts']);
+  writeFileSync(join(root, 'src/a.ts'), 'mutated\n');
+  for (const f of ['stryker-setup-0.js', 'stryker.log', 'vitest.config.mts.timestamp-1797260399279-98e354b82f4d7.mjs', 'notes.txt']) writeFileSync(join(root, f), '');
+  mkdirSync(join(root, '.stryker-tmp'));
+  guard.restore();
+  assert.equal(readFileSync(join(root, 'src/a.ts'), 'utf8'), 'original\n');
+  assert.deepEqual(readdirSync(root).sort(), ['notes.txt', 'reports', 'src']);
+});
+
+test('mutate runs Stryker on the changed lines and leaves the tree as it was', async () => {
+  const root = project({ 'package.json': pkg({ scripts: { test: 'vitest' } }), 'src/a.ts': 'export const a = 1;\n', 'src/a.test.ts': '' });
+  const ctx = ctxFor(root, { mutate: [process.execPath, join(FIXTURES, 'fake-stryker.mjs')] });
+  delete process.env.FAKE_STRYKER;
+  const run = await adapter.mutate(ctx, new Map([['src/a.ts', [2, 3]], ['src/a.test.ts', [1]]]));
+  assert.equal(run.tool, 'StrykerJS 0.0.0-fake');
+  assert.deepEqual(
+    run.mutants.map((m) => [m.id, m.status]),
+    [
+      ['src/a.ts:2:7:ConditionalExpression:1', 'survived'],
+      ['src/a.ts:2:7:ConditionalExpression:2', 'killed'],
+    ],
+  );
+  assert.equal(readFileSync(join(root, 'src/a.ts'), 'utf8'), 'export const a = 1;\n');
+  assert.deepEqual(readdirSync(root).sort(), ['package.json', 'src']);
+});
+
+test('mutate reports a run without a report, and a timeout, and still restores the tree', async () => {
+  const root = project({ 'package.json': pkg({ devDependencies: { jest: '29' } }), 'src/a.js': 'module.exports = 1;\n' });
+  const fake = { mutate: [process.execPath, join(FIXTURES, 'fake-stryker.mjs')] };
+  process.env.FAKE_STRYKER = 'noreport';
+  await assert.rejects(adapter.mutate(ctxFor(root, fake), new Map([['src/a.js', [1]]])), /exited with 0 and wrote no report/);
+  process.env.FAKE_STRYKER = 'hang';
+  await assert.rejects(adapter.mutate(ctxFor(root, fake, 1500), new Map([['src/a.js', [1]]])), /timed out after 1500 ms/);
+  delete process.env.FAKE_STRYKER;
+  assert.equal(readFileSync(join(root, 'src/a.js'), 'utf8'), 'module.exports = 1;\n');
+  assert.deepEqual(readdirSync(root).sort(), ['package.json', 'src']);
+});
+
+test('mutate does nothing without targets, and refuses a project without vitest or jest', async () => {
+  const none = await adapter.mutate(ctxFor(project({})), new Map([['src/a.test.ts', [1]]]));
+  assert.deepEqual(none, { tool: 'StrykerJS', ms: 0, mutants: [] });
+  const mocha = project({ 'package.json': pkg({ scripts: { test: 'mocha' } }) });
+  await assert.rejects(adapter.mutate(ctxFor(mocha), new Map([['src/a.js', [1]]])), /supports those two runners/);
+});
+
+test('installed looks in node_modules here and above, or trusts the PnP map', () => {
+  const root = project({ 'node_modules/vitest/package.json': '{}', 'packages/app/package.json': '{}' });
+  const p = { pm: 'npm' as const, pnp: false, runner: 'vitest' as const, pkg: {}, vmModules: false };
+  assert.equal(installed(join(root, 'packages', 'app'), p, 'vitest'), true);
+  assert.equal(installed(root, p, '@stryker-mutator/core'), false);
+  assert.equal(installed(project({ '.pnp.cjs': '' }), { ...p, pm: 'yarn', pnp: true }, 'anything'), true);
+  assert.equal(addDevCommand('pnpm'), 'pnpm add -D');
+});
+
+test('tools lists Stryker and the runner plugin, with install hints for this package manager', async () => {
+  const root = project({ 'package.json': pkg({ devDependencies: { vitest: '3', '@stryker-mutator/core': '10' } }), 'node_modules/vitest/package.json': '{}' });
+  const checks = await adapter.tools(ctxFor(root));
+  const by = new Map(checks.map((c) => [c.name, c]));
+  assert.equal(by.get('node')?.present, true);
+  assert.equal(by.get('vitest')?.present, true);
+  assert.deepEqual(by.get('@stryker-mutator/core'), { name: '@stryker-mutator/core', present: false, install: 'npm install' });
+  assert.deepEqual(by.get('@stryker-mutator/vitest-runner'), {
+    name: '@stryker-mutator/vitest-runner',
+    present: false,
+    install: 'npm install --save-dev @stryker-mutator/vitest-runner',
+  });
+
+  const mocha = await adapter.tools(ctxFor(project({ 'package.json': pkg({ scripts: { test: 'mocha' } }), 'yarn.lock': '' })));
+  assert.deepEqual(mocha.map((c) => c.name), ['node', 'yarn', 'vitest or jest']);
+  assert.match(mocha[2]?.install ?? '', /vitest and jest only/);
+  const bare = await adapter.tools(ctxFor(project({})));
+  assert.deepEqual(bare.map((c) => [c.name, c.present]), [['node', true], ['package.json', false]]);
+});
+
+test('suggestTestPath sits next to the existing test and never reuses a name', () => {
+  const tests = ['src/math/maxBy.spec.ts', 'src/other.spec.ts'];
+  const taken = new Set(['src/math/maxBy.catchwright.spec.ts']);
+  assert.deepEqual(suggestTestPath('src/math/maxBy.ts', tests, (f) => tests.includes(f) || taken.has(f)), {
+    path: 'src/math/maxBy.catchwright2.spec.ts',
+    existing: 'src/math/maxBy.spec.ts',
+  });
+  assert.deepEqual(suggestTestPath('src/math/minBy.ts', tests, () => false), { path: 'src/math/minBy.spec.ts' });
+});
+
+test('suggestTestPath follows the repo layout: __tests__, a top-level test dir, or colocated', () => {
+  const nested = ['src/a/__tests__/x.test.js', 'src/b/__tests__/y.test.js', 'src/c.test.js'];
+  assert.equal(suggestTestPath('src/d/z.jsx', nested, () => false).path, 'src/d/__tests__/z.test.jsx');
+  const mirror = ['tests/a/x.test.ts', 'tests/b.test.ts', 'src/c.test.ts'];
+  assert.equal(suggestTestPath('src/lib/util.ts', mirror, () => false).path, 'tests/lib/util.test.ts');
+  assert.equal(suggestTestPath('index.mjs', [], () => false).path, 'index.test.mjs');
+});
+
+test('listTestFiles finds test files and skips dependencies and build output', () => {
+  const root = project({ 'src/a.test.ts': '', 'src/a.ts': '', 'node_modules/x/b.test.js': '', 'dist/c.test.js': '', 'test/d.spec.mjs': '' });
+  assert.deepEqual(listTestFiles(root), ['src/a.test.ts', 'test/d.spec.mjs']);
+});
+
+test('testGuide names the new file, the existing style and how to run it', () => {
+  const root = project({
+    'package.json': pkg({ scripts: { test: 'vitest' } }),
+    'pnpm-lock.yaml': '',
+    'src/math/clamp.ts': 'export const clamp = 1;\n',
+    'src/math/clamp.test.ts': "import { expect, it } from 'vitest';\nimport { clamp } from './clamp';\n\nit('x', () => expect(clamp).toBe(1));\n",
+  });
+  const guide = adapter.testGuide(root, ['src/math/clamp.ts']);
+  assert.match(guide, /vitest \(pnpm\)/);
+  assert.match(guide, /- src\/math\/clamp\.ts: src\/math\/clamp\.catchwright\.test\.ts \(existing tests: src\/math\/clamp\.test\.ts/);
+  assert.match(guide, / {2}import \{ expect, it \} from 'vitest';/);
+  assert.match(guide, /Run one file: pnpm exec vitest run src\/math\/clamp\.catchwright\.test\.ts/);
+  rmSync(root, { recursive: true, force: true });
+  assert.match(adapter.testGuide(project({}), ['a.js']), /the project test runner \(npm\)/);
+});
+
+test('adapter identity', () => {
+  assert.equal(adapter.lang, 'typescript');
+  assert.equal(adapter.mutationTool, 'StrykerJS');
+});

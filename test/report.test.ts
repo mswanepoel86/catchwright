@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { headline, toMarkdown, type Report } from '../src/report.js';
+import type { Mutant } from '../src/types.js';
+import type { Verdict } from '../src/verify.js';
+
+const mut = (line: number, status: Mutant['status']): Mutant => ({ id: `a.go:${line}`, file: 'a.go', line, mutator: 'ARITHMETIC_BASE', status, replacement: 'a - `b`' });
+
+function verdict(extra: Partial<Verdict> = {}): Verdict {
+  const before = { tool: 'gremlins', ms: 1, mutants: [mut(1, 'killed'), mut(2, 'survived'), mut(3, 'no_coverage'), mut(4, 'error')] };
+  const after = { tool: 'gremlins', ms: 1, mutants: [mut(1, 'killed'), mut(2, 'killed'), mut(3, 'no_coverage'), mut(4, 'error')] };
+  return { kept: ['a_cw_test.go'], dropped: [], reverted: [], langs: [{ lang: 'go', before, after, newlyCaught: ['a.go:2'], lost: [] }], notes: { criteria: [], suspectedBugs: [], equivalent: [] }, ms: 2000, ...extra };
+}
+
+const report = (v: Verdict): Report => ({ plan: { base: 'origin/main', sha: 'abcdef1234567890', runs: 10, skipped: ['x.kt'] }, verdict: v, agent: { kind: 'claude', ms: 61_000, exit: 0 }, rounds: 1 });
+
+test('the report leads with the answer and shows before and after per language', () => {
+  const md = toMarkdown(report(verdict({
+    dropped: [{ file: 'b_cw_test.go', reason: 'flaky', detail: 'failed on run 4 of 10' }],
+    reverted: ['a.go'],
+    notes: { criteria: [], suspectedBugs: [{ file: 'a.go', line: 9, why: 'off by one at the end' }, { file: 'b.go', why: 'nil map' }], equivalent: [{ mutant: 'a.go:3 ARITHMETIC_BASE', why: 'x is always 0 here' }] },
+  })));
+  assert.match(md, /^## Catchwright\n\n1 new test file\(s\) catch 1 of the 2 mutant\(s\) the existing tests missed\./);
+  assert.match(md, /\| go \| 1 of 3 \(33%\) \| 2 of 3 \(67%\) \| 1 \|/);
+  assert.match(md, /- `a_cw_test\.go` \(passed 10 of 10 runs\)/);
+  assert.match(md, /- `b_cw_test\.go`: flaky/);
+  assert.match(md, /they were put back: `a\.go`/);
+  assert.match(md, /- `a\.go:9`: off by one at the end\n- `b\.go`: nil map/);
+  assert.match(md, /- `a\.go:3` ARITHMETIC_BASE: `a - 'b'`/);
+  assert.match(md, /- a\.go:3 ARITHMETIC_BASE: x is always 0 here/);
+  assert.match(md, /Not checked .*`x\.kt`/);
+  assert.match(md, /agent claude 61 s, checks 2 s/);
+});
+
+test('headlines cover nothing to add, nothing kept, and lost mutants are flagged', () => {
+  const all = verdict();
+  const clean = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [mut(1, 'killed')] } }] };
+  assert.match(headline(clean), /already catch every mutant/);
+  assert.match(headline(verdict({ kept: [] })), /miss 2 mutant\(s\).*no new test earned its place/);
+  const lostOne = verdict({ langs: [{ ...all.langs[0]!, lost: ['a.go:1'] }] });
+  assert.match(toMarkdown(report(lostOne)), /Warning: 1 mutant\(s\) caught before are no longer caught/);
+  const many = { ...all, langs: [{ ...all.langs[0]!, after: { tool: 't', ms: 0, mutants: Array.from({ length: 30 }, (_, i) => mut(i + 1, 'survived')) } }] };
+  assert.match(toMarkdown({ ...report(many), agent: undefined }), /- and 5 more/);
+});

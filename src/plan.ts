@@ -1,0 +1,161 @@
+// Step one: read the change, check the project's tests pass, find the mutants
+// they miss, and write the agent's brief. The result is saved as a plan so that
+// any agent, run by Catchwright or not, can work between prepare and verify.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { ADAPTERS, route } from './adapters/index.js';
+import { tailLines, exec } from './exec.js';
+import { changedLines, diffText, headSha, snapshot } from './git.js';
+import { buildPrompt } from './prompt.js';
+import { score } from './score.js';
+import { loadStandards, renderStandards } from './standards.js';
+import type { Adapter, AdapterContext, ChangedLines, Cmd, Lang, MutationRun } from './types.js';
+
+export type Overrides = Partial<Record<Lang, { test?: string[]; suite?: string[]; mutate?: string[] }>>;
+
+export interface Settings {
+  root: string;
+  base: string;
+  head?: string;
+  issue?: string;
+  /** Repeated runs per kept test file. */
+  runs: number;
+  /** Hard limit for one test or mutation tool run. */
+  timeoutMs: number;
+  overrides: Overrides;
+  /** Where the plan, brief, notes and report go. */
+  outDir: string;
+  log: (msg: string) => void;
+  /** The language adapters to use; all of them unless a test passes its own. */
+  adapters?: readonly Adapter[];
+}
+
+export interface LangPlan {
+  lang: Lang;
+  changed: Array<[string, number[]]>;
+  before: MutationRun;
+}
+
+/** Everything verify needs, saved as plan.json in the run directory. */
+export interface Plan {
+  version: 1;
+  root: string;
+  base: string;
+  head?: string;
+  sha: string;
+  runs: number;
+  timeoutMs: number;
+  overrides: Overrides;
+  langs: LangPlan[];
+  /** Changed files in a language no adapter could handle in this project. */
+  skipped: string[];
+  snapshot: Array<[string, string]>;
+  promptPath: string;
+  notesPath: string;
+  createdAt: string;
+}
+
+export function contextFor(s: Pick<Settings, 'root' | 'timeoutMs' | 'overrides' | 'log'>, lang: Lang): AdapterContext {
+  return { root: s.root, timeoutMs: s.timeoutMs, overrides: s.overrides[lang] ?? {}, log: (m) => s.log(`[${lang}] ${m}`) };
+}
+
+async function checkTools(adapter: Adapter, ctx: AdapterContext): Promise<void> {
+  const missing = (await adapter.tools(ctx)).filter((t) => !t.present);
+  if (missing.length === 0) return;
+  const lines = missing.map((t) => `  - ${t.name}: ${t.install}`).join('\n');
+  throw new Error(`${adapter.lang}: missing tools\n${lines}`);
+}
+
+/** The project's full suite: the user's `suite` command when set, else the adapter's. */
+export function suiteCommand(adapter: Adapter, ctx: AdapterContext): Cmd {
+  const own = ctx.overrides.suite;
+  return own && own.length > 0 ? { argv: [...own], cwd: ctx.root, timeoutMs: ctx.timeoutMs } : adapter.testCommand(ctx);
+}
+
+/** The suite must pass before anything else means something. */
+async function checkSuite(adapter: Adapter, ctx: AdapterContext): Promise<void> {
+  const r = await exec(suiteCommand(adapter, ctx));
+  if (r.code !== 0 || r.timedOut) {
+    throw new Error(`${adapter.lang}: the test suite fails before any change (${r.timedOut ? 'timed out' : `exit ${r.code}`}):\n${tailLines(r)}`);
+  }
+}
+
+export function planDir(root: string, outDir: string): { promptPath: string; notesPath: string } {
+  return { promptPath: join(outDir, 'prompt.md'), notesPath: join(outDir, 'notes.json') };
+}
+
+/** Every changed file's lines, split by language, with the baseline mutation run for each. */
+async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Promise<LangPlan[]> {
+  const langs: LangPlan[] = [];
+  for (const [adapter, changed] of byAdapter) {
+    const ctx = contextFor(s, adapter.lang);
+    await checkTools(adapter, ctx);
+    s.log(`${adapter.lang}: running the existing tests`);
+    await checkSuite(adapter, ctx);
+    s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
+    const before = await adapter.mutate(ctx, changed);
+    const sc = score(before.mutants);
+    s.log(`${adapter.lang}: existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants (${before.ms} ms)`);
+    langs.push({ lang: adapter.lang, changed: [...changed], before });
+  }
+  return langs;
+}
+
+export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath: string): string {
+  const survivors = langs.flatMap((l) => l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage'));
+  const caught = langs.reduce((n, l) => n + score(l.before.mutants).caught, 0);
+  const guides = langs.map((l) => {
+    const a = (s.adapters ?? ADAPTERS).find((x) => x.lang === l.lang);
+    return a ? `### ${l.lang}\n${a.testGuide(s.root, l.changed.map(([f]) => f))}` : '';
+  });
+  return buildPrompt({
+    issue: s.issue,
+    diff,
+    survivors,
+    caught,
+    guides,
+    standards: renderStandards(loadStandards(s.root)),
+    notesPath,
+    runs: s.runs,
+  });
+}
+
+/** Reads the change and writes plan.json and prompt.md into the run directory. */
+export async function prepare(s: Settings): Promise<Plan> {
+  const root = resolve(s.root);
+  const changed = await changedLines(root, s.base, s.head);
+  const { byAdapter, skipped } = route(root, changed, s.adapters);
+  if (byAdapter.size === 0) throw new Error('no changed source files in a supported language (test files are not mutated)');
+  for (const f of skipped) s.log(`skipped ${f}: its language's build files weren't found at the repo root`);
+  mkdirSync(s.outDir, { recursive: true });
+  const langs = await baseline({ ...s, root }, byAdapter);
+  const files = langs.flatMap((l) => l.changed.map(([f]) => f));
+  const diff = await diffText(root, s.base, s.head, files);
+  const { promptPath, notesPath } = planDir(root, s.outDir);
+  writeFileSync(promptPath, briefFor({ ...s, root }, langs, diff, notesPath));
+  const plan: Plan = {
+    version: 1,
+    root,
+    base: s.base,
+    ...(s.head ? { head: s.head } : {}),
+    sha: await headSha(root),
+    runs: s.runs,
+    timeoutMs: s.timeoutMs,
+    overrides: s.overrides,
+    langs,
+    skipped,
+    snapshot: [...(await snapshot(root))],
+    promptPath,
+    notesPath,
+    createdAt: new Date().toISOString(),
+  };
+  writeFileSync(join(s.outDir, 'plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
+  s.log(`brief written to ${relative(process.cwd(), promptPath) || promptPath}`);
+  return plan;
+}
+
+export function readPlan(outDir: string): Plan {
+  const plan = JSON.parse(readFileSync(join(outDir, 'plan.json'), 'utf8')) as Plan;
+  if (plan.version !== 1) throw new Error(`unsupported plan version ${String(plan.version)}`);
+  return plan;
+}

@@ -1,0 +1,58 @@
+// Small helpers the language adapters share.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { onPath } from '../exec.js';
+import type { AdapterContext, ChangedLines, Cmd, Mutant, ToolCheck } from '../types.js';
+
+export function has(root: string, ...names: string[]): boolean {
+  return names.some((n) => existsSync(join(root, n)));
+}
+
+export function readText(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+export function readJson<T>(path: string): T | undefined {
+  const t = readText(path);
+  if (t === undefined) return undefined;
+  try {
+    return JSON.parse(t) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A user override from the config wins over the adapter's own command. */
+export function withOverride(ctx: AdapterContext, kind: 'test' | 'mutate', fallback: string[], extra: string[] = []): Cmd {
+  const o = ctx.overrides[kind];
+  return { argv: o && o.length > 0 ? [...o, ...extra] : [...fallback, ...extra], cwd: ctx.root, timeoutMs: ctx.timeoutMs };
+}
+
+/** Drops mutants that are not on a changed line, and duplicates by id. */
+export function onChangedLines(mutants: Mutant[], changed: ChangedLines): Mutant[] {
+  const seen = new Set<string>();
+  return mutants.filter((m) => {
+    if (seen.has(m.id)) return false;
+    seen.add(m.id);
+    return changed.get(m.file)?.includes(m.line) ?? false;
+  });
+}
+
+export async function toolCheck(name: string, program: string, install: string): Promise<ToolCheck> {
+  return { name, present: await onPath(program), install };
+}
+
+/** Test-file patterns shared by several languages' conventions. */
+export const NAME = {
+  base(path: string): string {
+    return path.slice(path.lastIndexOf('/') + 1);
+  },
+  dir(path: string): string {
+    const i = path.lastIndexOf('/');
+    return i < 0 ? '' : path.slice(0, i);
+  },
+};

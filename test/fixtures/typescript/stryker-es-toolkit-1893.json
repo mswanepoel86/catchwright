@@ -1,0 +1,734 @@
+{
+ "schemaVersion": "1.0",
+ "projectRoot": "/work/es-toolkit",
+ "framework": {
+  "name": "StrykerJS",
+  "version": "10.1.1"
+ },
+ "files": {
+  "src/compat/math/maxBy.ts": {
+   "language": "typescript",
+   "mutants": [
+    {
+     "id": "3",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "NoCoverage",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 4,
+       "line": 43
+      },
+      "start": {
+       "column": 27,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "4",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 35,
+       "line": 50
+      },
+      "start": {
+       "column": 19,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "0",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "true",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 25,
+       "line": 41
+      },
+      "start": {
+       "column": 7,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "2",
+     "mutatorName": "EqualityOperator",
+     "replacement": "array.length !== 0",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 25,
+       "line": 41
+      },
+      "start": {
+       "column": 7,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "1",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Survived",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 25,
+       "line": 41
+      },
+      "start": {
+       "column": 7,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "5",
+     "mutatorName": "EqualityOperator",
+     "replacement": "i <= array.length",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 35,
+       "line": 50
+      },
+      "start": {
+       "column": 19,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "6",
+     "mutatorName": "EqualityOperator",
+     "replacement": "i >= array.length",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 35,
+       "line": 50
+      },
+      "start": {
+       "column": 19,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "7",
+     "mutatorName": "UpdateOperator",
+     "replacement": "i--",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 40,
+       "line": 50
+      },
+      "start": {
+       "column": 37,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "8",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 4,
+       "line": 62
+      },
+      "start": {
+       "column": 42,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "9",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "true",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 30,
+       "line": 54
+      },
+      "start": {
+       "column": 9,
+       "line": 54
+      }
+     }
+    },
+    {
+     "id": "11",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 6,
+       "line": 56
+      },
+      "start": {
+       "column": 32,
+       "line": 54
+      }
+     }
+    },
+    {
+     "id": "12",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "true",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "10",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 30,
+       "line": 54
+      },
+      "start": {
+       "column": 9,
+       "line": 54
+      }
+     }
+    },
+    {
+     "id": "13",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "14",
+     "mutatorName": "LogicalOperator",
+     "replacement": "max === undefined && current > (max as number)",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "15",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 26,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "16",
+     "mutatorName": "EqualityOperator",
+     "replacement": "max !== undefined",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 26,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "17",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 30,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "20",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 6,
+       "line": 61
+      },
+      "start": {
+       "column": 57,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "19",
+     "mutatorName": "EqualityOperator",
+     "replacement": "current <= (max as number)",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 30,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "18",
+     "mutatorName": "EqualityOperator",
+     "replacement": "current >= (max as number)",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 30,
+       "line": 58
+      }
+     }
+    }
+   ]
+  },
+  "src/compat/math/minBy.ts": {
+   "language": "typescript",
+   "mutants": [
+    {
+     "id": "24",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "NoCoverage",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 4,
+       "line": 43
+      },
+      "start": {
+       "column": 27,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "21",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "true",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 25,
+       "line": 41
+      },
+      "start": {
+       "column": 7,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "23",
+     "mutatorName": "EqualityOperator",
+     "replacement": "array.length !== 0",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 25,
+       "line": 41
+      },
+      "start": {
+       "column": 7,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "25",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 35,
+       "line": 50
+      },
+      "start": {
+       "column": 19,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "22",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Survived",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 25,
+       "line": 41
+      },
+      "start": {
+       "column": 7,
+       "line": 41
+      }
+     }
+    },
+    {
+     "id": "26",
+     "mutatorName": "EqualityOperator",
+     "replacement": "i <= array.length",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 35,
+       "line": 50
+      },
+      "start": {
+       "column": 19,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "28",
+     "mutatorName": "UpdateOperator",
+     "replacement": "i--",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 40,
+       "line": 50
+      },
+      "start": {
+       "column": 37,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "27",
+     "mutatorName": "EqualityOperator",
+     "replacement": "i >= array.length",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 35,
+       "line": 50
+      },
+      "start": {
+       "column": 19,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "29",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 4,
+       "line": 62
+      },
+      "start": {
+       "column": 42,
+       "line": 50
+      }
+     }
+    },
+    {
+     "id": "30",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "true",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 30,
+       "line": 54
+      },
+      "start": {
+       "column": 9,
+       "line": 54
+      }
+     }
+    },
+    {
+     "id": "32",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 6,
+       "line": 56
+      },
+      "start": {
+       "column": 32,
+       "line": 54
+      }
+     }
+    },
+    {
+     "id": "31",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 30,
+       "line": 54
+      },
+      "start": {
+       "column": 9,
+       "line": 54
+      }
+     }
+    },
+    {
+     "id": "33",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "true",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "34",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "35",
+     "mutatorName": "LogicalOperator",
+     "replacement": "min === undefined && current < (min as number)",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "36",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 26,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "37",
+     "mutatorName": "EqualityOperator",
+     "replacement": "min !== undefined",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 26,
+       "line": 58
+      },
+      "start": {
+       "column": 9,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "38",
+     "mutatorName": "ConditionalExpression",
+     "replacement": "false",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 30,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "40",
+     "mutatorName": "EqualityOperator",
+     "replacement": "current >= (min as number)",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 30,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "41",
+     "mutatorName": "BlockStatement",
+     "replacement": "{}",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 6,
+       "line": 61
+      },
+      "start": {
+       "column": 57,
+       "line": 58
+      }
+     }
+    },
+    {
+     "id": "39",
+     "mutatorName": "EqualityOperator",
+     "replacement": "current <= (min as number)",
+     "status": "Killed",
+     "static": false,
+     "location": {
+      "end": {
+       "column": 55,
+       "line": 58
+      },
+      "start": {
+       "column": 30,
+       "line": 58
+      }
+     }
+    }
+   ]
+  }
+ }
+}

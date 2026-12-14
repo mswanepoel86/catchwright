@@ -1,0 +1,139 @@
+{
+ "schema_version": 1,
+ "go_module": "github.com/urfave/cli/v3",
+ "mutants_total": 7,
+ "mutants_killed": 6,
+ "mutants_lived": 1,
+ "mutants_not_covered": 0,
+ "mutants_runnable": 0,
+ "files": [
+  {
+   "file_name": "value_source.go",
+   "mutations": [
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_NEGATION#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif name == \"\" || len(sections) == 0 {",
+     "mutated": "\tif name != \"\" || len(sections) == 0 {",
+     "killed_by": [
+      "github.com/urfave/cli/v3.TestMapValueSource"
+     ],
+     "elapsed": 2.173047303,
+     "timeout_used": 300,
+     "line": 200,
+     "column": 10,
+     "end_line": 200,
+     "end_column": 12
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_BOUNDARY#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "KILLED",
+     "original": "\tif len(sections) >= 2 { // the last section is the value we want, we will return it directly at the end",
+     "mutated": "\tif len(sections) > 2 { // the last section is the value we want, we will return it directly at the end",
+     "killed_by": [
+      "github.com/urfave/cli/v3.TestMapValueSource"
+     ],
+     "elapsed": 2.219101152,
+     "timeout_used": 300,
+     "line": 207,
+     "column": 19,
+     "end_line": 207,
+     "end_column": 21
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_NEGATION#2",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif name == \"\" || len(sections) == 0 {",
+     "mutated": "\tif name == \"\" || len(sections) != 0 {",
+     "killed_by": [
+      "github.com/urfave/cli/v3.TestMapValueSource"
+     ],
+     "elapsed": 2.221943566,
+     "timeout_used": 300,
+     "line": 200,
+     "column": 33,
+     "end_line": 200,
+     "end_column": 35
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:INVERT_LOGICAL#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "INVERT_LOGICAL",
+     "status": "LIVED",
+     "original": "\tif name == \"\" || len(sections) == 0 {",
+     "mutated": "\tif name == \"\" && len(sections) == 0 {",
+     "elapsed": 2.782646136,
+     "timeout_used": 300,
+     "line": 200,
+     "column": 16,
+     "end_line": 200,
+     "end_column": 18
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_NEGATION#3",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "KILLED",
+     "original": "\tif len(sections) >= 2 { // the last section is the value we want, we will return it directly at the end",
+     "mutated": "\tif len(sections) < 2 { // the last section is the value we want, we will return it directly at the end",
+     "killed_by": [
+      "github.com/urfave/cli/v3.TestMapValueSource"
+     ],
+     "elapsed": 2.058043658,
+     "timeout_used": 300,
+     "line": 207,
+     "column": 19,
+     "end_line": 207,
+     "end_column": 21
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:ARITHMETIC_BASE#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "ARITHMETIC_BASE",
+     "status": "KILLED",
+     "original": "\t\tfor _, section := range sections[:len(sections)-1] {",
+     "mutated": "\t\tfor _, section := range sections[:len(sections)+1] {",
+     "killed_by": [
+      "github.com/urfave/cli/v3.TestMapValueSource"
+     ],
+     "elapsed": 2.393465644,
+     "timeout_used": 300,
+     "line": 208,
+     "column": 50,
+     "end_line": 208,
+     "end_column": 51
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:ARITHMETIC_BASE#2",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "ARITHMETIC_BASE",
+     "status": "KILLED",
+     "original": "\tif val, ok := node[sections[len(sections)-1]]; ok {",
+     "mutated": "\tif val, ok := node[sections[len(sections)+1]]; ok {",
+     "killed_by": [
+      "github.com/urfave/cli/v3.TestMapValueSource"
+     ],
+     "elapsed": 2.457197819,
+     "timeout_used": 300,
+     "line": 228,
+     "column": 43,
+     "end_line": 228,
+     "end_column": 44
+    }
+   ]
+  }
+ ]
+}

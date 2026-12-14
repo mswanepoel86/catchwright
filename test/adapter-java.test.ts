@@ -1,0 +1,432 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  LINE_FILTER_SOURCE,
+  PIT_JUNIT5_VERSION,
+  PIT_VERSION,
+  describeSource,
+  frameworkOf,
+  groupByModule,
+  isJavaTestFile,
+  javaAdapter,
+  javaTestCommand,
+  lineFilterEntries,
+  mapPitStatus,
+  mavenProgram,
+  moduleDirs,
+  moduleOf,
+  ownsJava,
+  packageOf,
+  parsePitXml,
+  pitArgs,
+  pitSourceKey,
+  pitTargets,
+  platformVersion,
+  selectTestArgs,
+  shortMutator,
+  splitClasspath,
+  testClassName,
+  testStyle,
+  toMutants,
+  toolsPom,
+  topLevelTypes,
+} from '../src/adapters/java.js';
+import type { AdapterContext, ChangedLines } from '../src/types.js';
+
+// Fixtures live in the source tree; tests run from dist/test.
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'test', 'fixtures', 'java');
+const fixture = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8');
+
+/** A throwaway project tree: paths -> contents. */
+function project(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'cw-java-test-'));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+function ctx(root: string, overrides: AdapterContext['overrides'] = {}): AdapterContext {
+  return { root, timeoutMs: 1000, overrides, log: () => undefined };
+}
+
+const MULTI = {
+  'pom.xml': '<project/>',
+  'core/pom.xml': '<project/>',
+  'core/src/main/java/com/acme/Calc.java': 'package com.acme;\npublic class Calc {}\nclass Helper {}\n',
+  'core/src/test/java/com/acme/CalcTest.java': 'package com.acme;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nclass CalcTest {}\n',
+  'web/pom.xml': '<project/>',
+  'web/src/main/java/com/acme/web/Page.java': '/* package not.this; */\npackage com.acme.web;\nclass Page {}\n',
+};
+
+test('owns .java files only', () => {
+  assert.equal(ownsJava('src/main/java/a/B.java'), true);
+  assert.equal(ownsJava('src/main/kotlin/a/B.kt'), false);
+  assert.equal(javaAdapter.owns('pom.xml'), false);
+});
+
+test('isTestFile follows Maven test roots, then surefire name patterns', () => {
+  assert.equal(isJavaTestFile('src/test/java/a/FooTest.java'), true);
+  assert.equal(isJavaTestFile('core/src/test/java/a/Helpers.java'), true);
+  assert.equal(isJavaTestFile('src/test/java11/a/Foo.java'), true);
+  assert.equal(isJavaTestFile('src/it/java/a/FooIT.java'), true);
+  assert.equal(isJavaTestFile('src/integrationTest/java/a/Foo.java'), true);
+  assert.equal(isJavaTestFile('src/main/java/a/TestUtils.java'), false);
+  assert.equal(isJavaTestFile('src/main/java/a/Foo.java'), false);
+  assert.equal(isJavaTestFile('lib/a/FooTest.java'), true);
+  assert.equal(isJavaTestFile('lib/a/TestFoo.java'), true);
+  assert.equal(isJavaTestFile('lib/a/FooTests.java'), true);
+  assert.equal(isJavaTestFile('lib/a/FooTestCase.java'), true);
+  assert.equal(isJavaTestFile('test/a/Fixture.java'), true);
+  assert.equal(isJavaTestFile('lib/a/Foo.java'), false);
+  assert.equal(isJavaTestFile('src/test/resources/a.json'), false);
+});
+
+test('moduleOf finds the nearest pom.xml, groupByModule groups by it', () => {
+  const root = project(MULTI);
+  try {
+    assert.equal(moduleOf(root, 'core/src/main/java/com/acme/Calc.java'), 'core');
+    assert.equal(moduleOf(root, 'web/src/main/java/com/acme/web/Page.java'), 'web');
+    assert.equal(moduleOf(root, 'tools/Gen.java'), '.');
+    const changed: ChangedLines = new Map([
+      ['core/src/main/java/com/acme/Calc.java', [2]],
+      ['web/src/main/java/com/acme/web/Page.java', [3]],
+      ['core/src/main/java/com/acme/Other.java', [1]],
+    ]);
+    const groups = groupByModule(root, changed);
+    assert.deepEqual([...groups.keys()], ['core', 'web']);
+    assert.deepEqual([...(groups.get('core')?.keys() ?? [])], ['core/src/main/java/com/acme/Calc.java', 'core/src/main/java/com/acme/Other.java']);
+    assert.deepEqual(moduleDirs(root).map((d) => d.slice(root.length)).sort(), ['', '/core', '/web']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('packageOf ignores comments; topLevelTypes lists secondary types', () => {
+  assert.equal(packageOf('// package x;\n/* package y; */\npackage com.acme.math ;\n'), 'com.acme.math');
+  assert.equal(packageOf('public class Main {}'), '');
+  assert.deepEqual(topLevelTypes('package a;\npublic final class Calc {\n  class Inner {}\n}\nenum Mode {}\nrecord P(int x) {}\n', 'src/main/java/a/Calc.java'), ['Calc', 'Mode', 'P']);
+});
+
+test('describeSource finds the source root from the package', () => {
+  const s = describeSource('core/src/main/java/com/acme/Calc.java', MULTI['core/src/main/java/com/acme/Calc.java']);
+  assert.deepEqual(s, { file: 'core/src/main/java/com/acme/Calc.java', pkg: 'com.acme', types: ['Calc', 'Helper'], sourceRoot: 'core/src/main/java' });
+  assert.equal(describeSource('Main.java', 'class Main {}').sourceRoot, '');
+  assert.equal(describeSource('odd/place/Calc.java', 'package com.acme;').sourceRoot, 'odd/place');
+});
+
+test('pitTargets mutates each type and its nested classes, tests the package', () => {
+  const sources = [describeSource('src/main/java/com/acme/Calc.java', 'package com.acme;\nclass Calc {}\n'), describeSource('Main.java', 'class Main {}')];
+  assert.deepEqual(pitTargets(sources), {
+    classes: ['Main', 'Main$*', 'com.acme.Calc', 'com.acme.Calc$*'],
+    tests: ['*', 'com.acme.*'],
+  });
+  const changed: ChangedLines = new Map([
+    ['src/main/java/com/acme/Calc.java', [3, 4]],
+    ['Main.java', [1]],
+  ]);
+  assert.deepEqual(lineFilterEntries(sources, changed), ['com/acme/Calc.java:3', 'com/acme/Calc.java:4', 'Main.java:1']);
+});
+
+test('testClassName uses the fully qualified name under a test root', () => {
+  assert.equal(testClassName('proto/src/test/java/com/google/gson/protobuf/functional/ProtosTest.java'), 'com.google.gson.protobuf.functional.ProtosTest');
+  assert.equal(testClassName('src/test/java11/org/x/YTest.java'), 'org.x.YTest');
+  assert.equal(testClassName('tests/FooTest.java'), 'FooTest');
+});
+
+test('testCommand: full suite, selected files across modules, user override', () => {
+  const root = project(MULTI);
+  try {
+    const full = javaTestCommand(ctx(root));
+    assert.equal(full.argv[0], 'mvn');
+    assert.equal(full.argv.at(-1), 'test');
+    assert.ok(full.argv.includes('-Denforcer.skip=true'));
+    assert.equal(full.cwd, root);
+    assert.equal(full.timeoutMs, 1000);
+
+    const some = javaAdapter.testCommand(ctx(root), ['core/src/test/java/com/acme/CalcTest.java', 'web/src/test/java/com/acme/web/PageTest.java']);
+    const i = some.argv.indexOf('-pl');
+    assert.deepEqual(some.argv.slice(i, i + 3), ['-pl', 'core,web', '-am']);
+    assert.ok(some.argv.includes('-Dtest=com.acme.CalcTest,com.acme.web.PageTest'));
+    assert.ok(some.argv.includes('-Dsurefire.failIfNoSpecifiedTests=false'));
+
+    const own = javaTestCommand(ctx(root, { test: ['./mvnw', 'verify'] }), ['core/src/test/java/com/acme/CalcTest.java']);
+    assert.deepEqual(own.argv.slice(0, 2), ['./mvnw', 'verify']);
+    assert.ok(own.argv.includes('-Dtest=com.acme.CalcTest'));
+    assert.deepEqual(javaTestCommand(ctx(root, { test: ['make', 'test'] })).argv, ['make', 'test']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('selectTestArgs leaves out -pl for the root module; the wrapper wins over mvn', () => {
+  const root = project({ 'pom.xml': '<project/>', mvnw: '#!/bin/sh\n', 'mvnw.cmd': '' });
+  try {
+    assert.deepEqual(selectTestArgs(root, ['src/test/java/a/BTest.java']), ['-Dtest=a.BTest', '-Dsurefire.failIfNoSpecifiedTests=false', '-DfailIfNoTests=false']);
+    assert.equal(mavenProgram(root), join(root, process.platform === 'win32' ? 'mvnw.cmd' : 'mvnw'));
+    assert.equal(javaTestCommand(ctx(root)).argv[0], mavenProgram(root));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mapPitStatus maps every PIT status', () => {
+  assert.equal(mapPitStatus('KILLED'), 'killed');
+  assert.equal(mapPitStatus('SURVIVED'), 'survived');
+  assert.equal(mapPitStatus('NO_COVERAGE'), 'no_coverage');
+  assert.equal(mapPitStatus('TIMED_OUT'), 'timeout');
+  for (const s of ['NON_VIABLE', 'MEMORY_ERROR', 'RUN_ERROR', 'NOT_STARTED', 'STARTED']) assert.equal(mapPitStatus(s), 'error');
+});
+
+test('parsePitXml reads a recorded PIT 1.31 report', () => {
+  const pit = parsePitXml(fixture('gson-proto-mutations.xml'));
+  assert.equal(pit.length, 5);
+  assert.deepEqual(pit[0], {
+    status: 'KILLED',
+    sourceFile: 'ProtoTypeAdapter.java',
+    mutatedClass: 'com.google.gson.protobuf.ProtoTypeAdapter',
+    mutatedMethod: 'getCustSerializedName',
+    methodDescription: '(Lcom/google/protobuf/Descriptors$FieldDescriptor;)Ljava/lang/String;',
+    line: 361,
+    mutator: 'org.pitest.mutationtest.engine.gregor.mutators.RemoveConditionalMutator_EQUAL_ELSE',
+    indexes: '43',
+    description: 'removed conditional - replaced equality check with false',
+  });
+});
+
+test('toMutants maps classes to repo files with stable ids', () => {
+  const file = 'proto/src/main/java/com/google/gson/protobuf/ProtoTypeAdapter.java';
+  const pit = parsePitXml(fixture('gson-proto-mutations.xml'));
+  const files = new Map([['com/google/gson/protobuf/ProtoTypeAdapter.java', file]]);
+  const mutants = toMutants(pit, files);
+  assert.equal(mutants.length, 5);
+  assert.ok(mutants.every((m) => m.file === file && m.status === 'killed'));
+  assert.deepEqual(mutants.map((m) => m.line), [202, 361, 361, 362, 364]);
+  const first = mutants[0];
+  assert.equal(first?.id, `${file}:202:setShouldUseJsonNameFieldOption@9:NullReturnValsMutator`);
+  assert.equal(first?.mutator, 'NullReturnValsMutator');
+  assert.match(first?.replacement ?? '', /replaced return value with null/);
+  assert.deepEqual(toMutants(pit, files), mutants);
+});
+
+test('toMutants covers statuses, nested and default-package classes, entities, duplicates', () => {
+  const files = new Map([
+    ['com/acme/math/Calc.java', 'src/main/java/com/acme/math/Calc.java'],
+    ['Main.java', 'src/main/java/Main.java'],
+  ]);
+  const mutants = toMutants(parsePitXml(fixture('statuses-mutations.xml')), files);
+  const byLine = new Map(mutants.map((m) => [`${m.file}:${m.line}`, m]));
+  assert.equal(mutants.length, 8);
+  assert.equal(byLine.get('src/main/java/com/acme/math/Calc.java:10')?.status, 'survived');
+  const nested = byLine.get('src/main/java/com/acme/math/Calc.java:22');
+  assert.equal(nested?.status, 'no_coverage');
+  assert.equal(nested?.replacement, 'replaced boolean return with true for com/acme/math/Calc$Inner::lambda$run$0 & a <b> "c"');
+  assert.equal(byLine.get('src/main/java/com/acme/math/Calc.java:30')?.status, 'timeout');
+  for (const l of [31, 40, 41]) assert.equal(byLine.get(`src/main/java/com/acme/math/Calc.java:${l}`)?.status, 'error');
+  const main = mutants.filter((m) => m.file === 'src/main/java/Main.java').map((m) => m.id);
+  assert.deepEqual(main, ['src/main/java/Main.java:3:main@3:VoidMethodCallMutator', 'src/main/java/Main.java:3:main@3:VoidMethodCallMutator#2']);
+});
+
+test('pitSourceKey and shortMutator', () => {
+  assert.equal(pitSourceKey('com.acme.Calc$Inner', 'Calc.java'), 'com/acme/Calc.java');
+  assert.equal(pitSourceKey('Main', 'Main.java'), 'Main.java');
+  assert.equal(shortMutator('org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator'), 'NullReturnValsMutator');
+  assert.equal(shortMutator('MathMutator'), 'MathMutator');
+});
+
+test('platformVersion and frameworkOf read recorded test classpaths', () => {
+  const jsoup = splitClasspath(fixture('jsoup-test-cp.txt'), ':');
+  assert.equal(platformVersion(jsoup), '1.14.4');
+  assert.equal(frameworkOf(jsoup), 'junit5');
+  const gson = splitClasspath(fixture('gson-proto-test-cp.txt'), ':');
+  assert.ok(gson.length > 5);
+  assert.ok(gson.every((e) => e.startsWith('/')));
+  assert.equal(platformVersion(gson), undefined);
+  assert.equal(frameworkOf(gson), 'junit4');
+  assert.equal(frameworkOf(['/r/org/testng/testng/7.10.2/testng-7.10.2.jar']), 'testng');
+  assert.equal(frameworkOf(['/r/x/y-1.jar']), 'unknown');
+});
+
+test('splitClasspath handles both path separators', () => {
+  assert.deepEqual(splitClasspath('C:\\m2\\a.jar;C:\\m2\\b.jar\r\n', ';'), ['C:\\m2\\a.jar', 'C:\\m2\\b.jar']);
+  assert.deepEqual(splitClasspath('/a.jar:/b.jar\n', ':'), ['/a.jar', '/b.jar']);
+  assert.deepEqual(splitClasspath('', ':'), []);
+});
+
+test('toolsPom adds the JUnit 5 plugin and a matching launcher only when needed', () => {
+  const junit4 = toolsPom(undefined, false);
+  assert.match(junit4, new RegExp(`pitest-command-line</artifactId><version>${PIT_VERSION.replace(/\./g, '\\.')}<`));
+  assert.doesNotMatch(junit4, /junit5|launcher/);
+  const junit5 = toolsPom('1.14.4', false);
+  assert.match(junit5, new RegExp(`pitest-junit5-plugin</artifactId><version>${PIT_JUNIT5_VERSION.replace(/\./g, '\\.')}<`));
+  assert.match(junit5, /junit-platform-launcher<\/artifactId><version>1\.14\.4</);
+  assert.doesNotMatch(toolsPom('1.14.4', true), /launcher/);
+});
+
+test('pitArgs passes the plan to PIT with XML output outside the repo', () => {
+  const args = pitArgs({
+    reportDir: '/tmp/r',
+    targetClasses: ['a.B', 'a.B$*'],
+    targetTests: ['a.*'],
+    sourceDirs: ['/p/src/main/java'],
+    classPathFile: '/tmp/cp.txt',
+    mutableCodePaths: ['/p/target/classes'],
+    threads: 2,
+  });
+  const flag = (f: string): string | undefined => args[args.indexOf(f) + 1];
+  assert.equal(args[0], 'org.pitest.mutationtest.commandline.MutationCoverageReport');
+  assert.equal(flag('--reportDir'), '/tmp/r');
+  assert.equal(flag('--targetClasses'), 'a.B,a.B$*');
+  assert.equal(flag('--targetTests'), 'a.*');
+  assert.equal(flag('--outputFormats'), 'XML');
+  assert.equal(flag('--threads'), '2');
+  assert.ok(args.includes('--timestampedReports=false'));
+  assert.ok(args.includes('--failWhenNoMutations=false'));
+});
+
+test('the line filter reads its lines from the environment and filters', () => {
+  assert.match(LINE_FILTER_SOURCE, /CATCHWRIGHT_PIT_LINES/);
+  assert.match(LINE_FILTER_SOURCE, /InterceptorType\.FILTER/);
+  assert.match(LINE_FILTER_SOURCE, /implements MutationInterceptorFactory/);
+});
+
+test('testStyle names the libraries existing tests import', () => {
+  assert.deepEqual(testStyle(['import org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;']), [
+    'JUnit 5 (Jupiter: org.junit.jupiter.api.Test, Assertions)',
+    'AssertJ assertions (assertThat)',
+  ]);
+  assert.deepEqual(testStyle(['import org.junit.Test;\nimport static com.google.common.truth.Truth.assertThat;\nimport org.mockito.Mockito;']), [
+    'JUnit 4 (org.junit.Test, org.junit.Assert)',
+    'Google Truth assertions (assertThat)',
+    'Mockito',
+  ]);
+  assert.deepEqual(testStyle(['import junit.framework.TestCase;', 'import org.testng.annotations.Test;\nimport org.hamcrest.Matchers;']), [
+    'JUnit 3 (junit.framework.TestCase)',
+    'TestNG (not supported for mutation in v0.1)',
+    'Hamcrest matchers',
+  ]);
+  assert.deepEqual(testStyle([]), []);
+});
+
+test('testGuide names the new test file, the style and how to run it', () => {
+  const root = project(MULTI);
+  try {
+    const guide = javaAdapter.testGuide(root, ['core/src/main/java/com/acme/Calc.java', 'web/src/main/java/com/acme/web/Page.java']);
+    assert.match(guide, /core\/src\/test\/java\/com\/acme\/CalcChangesTest\.java \(CalcTest\.java exists/);
+    assert.match(guide, /web\/src\/test\/java\/com\/acme\/web\/PageTest\.java, package com\.acme\.web/);
+    assert.match(guide, /JUnit 5/);
+    assert.match(guide, /AssertJ/);
+    assert.match(guide, /-pl core,web -am -Dtest=/);
+    assert.match(guide, /only/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('testGuide for a root project without tests suggests a default', () => {
+  const root = project({ 'pom.xml': '<project/>', 'src/main/java/Main.java': 'class Main {}' });
+  try {
+    const guide = javaAdapter.testGuide(root, ['src/main/java/Main.java']);
+    assert.match(guide, /add src\/test\/java\/MainTest\.java, package \(default\)/);
+    assert.match(guide, /No existing tests found/);
+    assert.match(guide, /mvn -B test -Dtest=/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('detect needs a pom.xml; tools says Gradle is not supported', async () => {
+  const maven = project({ 'pom.xml': '<project/>' });
+  const gradle = project({ 'build.gradle.kts': '' });
+  try {
+    assert.equal(javaAdapter.detect(maven), true);
+    assert.equal(javaAdapter.detect(gradle), false);
+    const checks = await javaAdapter.tools(ctx(gradle));
+    assert.equal(checks[0]?.present, false);
+    assert.match(checks[0]?.name ?? '', /Gradle builds are not supported in v0\.1/);
+    assert.deepEqual(checks.slice(1).map((c) => c.name), ['mvn', 'java', 'javac']);
+    const mavenChecks = await javaAdapter.tools(ctx(maven));
+    assert.deepEqual(mavenChecks.map((c) => c.name), ['mvn', 'java', 'javac']);
+    assert.ok(mavenChecks.every((c) => c.install.length > 0));
+  } finally {
+    rmSync(maven, { recursive: true, force: true });
+    rmSync(gradle, { recursive: true, force: true });
+  }
+});
+
+test('mutate with nothing changed runs no tool and leaves the tree alone', async () => {
+  const root = project({ 'pom.xml': '<project/>' });
+  try {
+    const run = await javaAdapter.mutate(ctx(root), new Map());
+    assert.equal(run.tool, `pitest ${PIT_VERSION}`);
+    assert.deepEqual(run.mutants, []);
+    assert.equal(javaAdapter.mutationTool, 'pitest');
+    assert.equal(javaAdapter.lang, 'java');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mutate reports a failed Maven build and leaves the tree alone', async () => {
+  const root = project({ 'pom.xml': 'not a pom', 'src/main/java/a/B.java': 'package a;\nclass B {}\n' });
+  try {
+    await assert.rejects(javaAdapter.mutate(ctx(root), new Map([['src/main/java/a/B.java', [2]]])), /java: maven build of \. failed|ENOENT|timed out/);
+    assert.deepEqual(readdirSync(root).sort(), ['pom.xml', 'src']);
+    // A changed file that is gone has nothing to mutate, so no build runs.
+    const run = await javaAdapter.mutate(ctx(root), new Map([['src/main/java/a/Gone.java', [1]]]));
+    assert.deepEqual(run.mutants, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Stand-ins for Maven and PIT, so the whole mutate pipeline runs on a machine without Java:
+ * the wrapper writes the classpath file it is asked for and the build output; "java" copies a recorded report.
+ */
+const FAKE_MVNW = `#!/bin/sh
+for a in "$@"; do case "$a" in -Dmdep.outputFile=*) out="\${a#-Dmdep.outputFile=}";; esac; done
+printf '/m2/junit/junit/4.13.2/junit-4.13.2.jar:/m2/x/y.jar' > "$out"
+mkdir -p target/classes/META-INF/versions/11 && touch .flattened-pom.xml
+`;
+const fakeJava = (report: string): string => `#!/bin/sh
+[ "$1" = fail ] && { echo "PIT blew up" >&2; exit 3; }
+[ -n "$CATCHWRIGHT_PIT_LINES" ] && [ -f "$CATCHWRIGHT_PIT_LINES" ] || exit 4
+while [ $# -gt 0 ]; do [ "$1" = --reportDir ] && dir="$2"; shift; done
+mkdir -p "$dir" && cp "${report}" "$dir/mutations.xml"
+`;
+
+test('mutate runs build, PIT and the report end to end with stand-in tools', { skip: process.platform === 'win32' }, async () => {
+  const calc = 'src/main/java/com/acme/math/Calc.java';
+  const root = project({ 'pom.xml': '<project/>', mvnw: FAKE_MVNW, [calc]: 'package com.acme.math;\nclass Calc {}\n', 'src/main/java/Main.java': 'class Main {}\n' });
+  const bin = mkdtempSync(join(tmpdir(), 'cw-java-bin-'));
+  try {
+    chmodSync(join(root, 'mvnw'), 0o755);
+    writeFileSync(join(bin, 'java'), fakeJava(join(FIXTURES, 'statuses-mutations.xml')), { mode: 0o755 });
+    const changed: ChangedLines = new Map([
+      [calc, [10, 22, 30, 31, 40]],
+      ['src/main/java/Main.java', [3]],
+    ]);
+    const logs: string[] = [];
+    const c = { ...ctx(root, { mutate: [join(bin, 'java')] }), timeoutMs: 60_000, log: (m: string) => logs.push(m) };
+    const run = await javaAdapter.mutate(c, changed);
+    assert.deepEqual(
+      run.mutants.map((m) => `${m.line}:${m.status}`),
+      ['10:survived', '22:no_coverage', '30:timeout', '31:error', '40:error', '3:killed', '3:killed'],
+    );
+    assert.ok(logs.some((l) => /PIT on 2 file\(s\) in module \./.test(l)));
+    assert.deepEqual(readdirSync(root).sort(), ['mvnw', 'pom.xml', 'src']);
+
+    const failing = { ...c, overrides: { mutate: ['/bin/sh', join(bin, 'java'), 'fail'] } };
+    await assert.rejects(javaAdapter.mutate(failing, changed), /PIT failed on \. \(exit 3\)[\s\S]*PIT blew up/);
+    assert.deepEqual(readdirSync(root).sort(), ['mvnw', 'pom.xml', 'src']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,7 @@
+go 1.22
+
+// the service and its library
+use (
+	./svc
+	"./lib" // quoted
+)

@@ -1,0 +1,468 @@
+// JavaScript and TypeScript projects that test with vitest or jest, mutated with StrykerJS.
+//
+// Stryker runs in place (no sandbox copy). A sandbox elsewhere breaks module resolution for
+// Yarn Plug'n'Play (.pnp.cjs points at the cache by relative path) and for workspaces whose
+// node_modules sit above the package, and a sandbox inside the repo is an output dir we would
+// have to clean anyway. In place, Stryker rewrites only the files it mutates and restores them;
+// we keep our own copy of those files too, so a timeout kill can't leave the tree mutated.
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ranges } from '../diff.js';
+import { exec, tailLines } from '../exec.js';
+import type { Adapter, AdapterContext, ChangedLines, Cmd, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
+import { has, NAME, onChangedLines, readJson, readText, toolCheck, withOverride } from './util.js';
+
+const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const TEST_NAME = /\.(?:test|spec|e2e-spec|test-d|spec-d|cy)\.(?:[cm]?[jt]s|[jt]sx)$/;
+const TEST_DIR = /(?:^|\/)(?:__tests__|__mocks__|test|tests|e2e)\//;
+// Runner configs and setup files: never worth mutating.
+const TEST_SUPPORT = /^(?:(?:vitest|jest|stryker|playwright|cypress)(?:\.[\w-]+)?\.(?:config|setup|workspace)|vitest\.workspace|setupTests|jest\.setup|vitest\.setup)\.(?:[cm]?[jt]s|[jt]sx)$/;
+const DECLARATION = /\.d\.[cm]?ts$/;
+
+const VITEST_CONFIGS = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs'].map((e) => `vitest.config.${e}`);
+const JEST_CONFIGS = ['js', 'ts', 'mjs', 'cjs', 'json'].map((e) => `jest.config.${e}`);
+const STRYKER_CONFIGS = ['stryker.config', 'stryker.conf', '.stryker.config', '.stryker.conf'].flatMap((n) =>
+  ['json', 'mjs', 'js', 'cjs'].map((e) => `${n}.${e}`),
+);
+// What Stryker, its vitest runner or Vite (bundling its config) leave at the repo root when
+// killed mid-run.
+const LEFTOVER = /^(?:\.stryker-tmp|reports|stryker\.log|stryker-setup-\d+\.js|.+\.timestamp-\d+-[0-9a-f]+\.[cm]?js)$/;
+const SKIP_DIRS = new Set(['node_modules', '.git', '.yarn', 'dist', 'build', 'coverage', 'out', '.next', '.turbo', '.cache', '.stryker-tmp']);
+
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+export type Runner = 'vitest' | 'jest';
+
+export interface PackageJson {
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  packageManager?: string;
+  jest?: unknown;
+}
+
+export interface JsProject {
+  pm: PackageManager;
+  /** Yarn Plug'n'Play: no node_modules, packages resolve through .pnp.cjs. */
+  pnp: boolean;
+  runner: Runner | undefined;
+  pkg: PackageJson;
+  /** Jest on native ESM needs --experimental-vm-modules, and the project's test script says so. */
+  vmModules: boolean;
+}
+
+export function owns(file: string): boolean {
+  return SOURCE.test(file);
+}
+
+export function isTestFile(file: string): boolean {
+  if (!owns(file)) return false;
+  return TEST_NAME.test(file) || TEST_DIR.test(file) || TEST_SUPPORT.test(NAME.base(file));
+}
+
+export function packageManager(root: string, pkg: PackageJson): PackageManager {
+  const declared = /^(npm|pnpm|yarn|bun)@/.exec(pkg.packageManager ?? '')?.[1];
+  if (declared) return declared as PackageManager;
+  if (has(root, 'pnpm-lock.yaml')) return 'pnpm';
+  if (has(root, 'yarn.lock')) return 'yarn';
+  if (has(root, 'bun.lockb', 'bun.lock')) return 'bun';
+  return 'npm';
+}
+
+/** Yarn 2+ defaults to Plug'n'Play unless .yarnrc.yml picks another linker; Yarn 1 has no .yarnrc.yml. */
+export function usesPnp(root: string): boolean {
+  if (has(root, '.pnp.cjs', '.pnp.js')) return true;
+  const rc = readText(join(root, '.yarnrc.yml'));
+  if (rc === undefined) return false;
+  const linker = /^nodeLinker:\s*["']?([\w-]+)/m.exec(rc)?.[1];
+  return linker === undefined || linker === 'pnp';
+}
+
+export function testRunner(root: string, pkg: PackageJson): Runner | undefined {
+  const script = pkg.scripts?.test ?? '';
+  if (/\bvitest\b/.test(script)) return 'vitest';
+  if (/\bjest\b/.test(script)) return 'jest';
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  if ('vitest' in deps || has(root, ...VITEST_CONFIGS)) return 'vitest';
+  if ('jest' in deps || pkg.jest !== undefined || has(root, ...JEST_CONFIGS)) return 'jest';
+  return undefined;
+}
+
+export function readProject(root: string): JsProject | undefined {
+  const pkg = readJson<PackageJson>(join(root, 'package.json'));
+  if (!pkg) return undefined;
+  const pm = packageManager(root, pkg);
+  return {
+    pm,
+    pnp: pm === 'yarn' && usesPnp(root),
+    runner: testRunner(root, pkg),
+    pkg,
+    vmModules: /--experimental-vm-modules/.test(pkg.scripts?.test ?? ''),
+  };
+}
+
+/** How to run a binary the project installed. Bun installs node_modules, so npx finds its bins. */
+export function runPrefix(pm: PackageManager): string[] {
+  if (pm === 'pnpm') return ['pnpm', 'exec'];
+  if (pm === 'yarn') return ['yarn'];
+  return ['npx', '--no'];
+}
+
+/** The runner's own command, split so a user override can take the file arguments. */
+export function runnerArgs(runner: Runner, files?: string[]): { base: string[]; extra: string[] } {
+  if (runner === 'vitest') return { base: ['vitest', 'run'], extra: files ?? [] };
+  return { base: ['jest', '--ci'], extra: files ? ['--runTestsByPath', ...files] : [] };
+}
+
+function testCommand(ctx: AdapterContext, files?: string[]): Cmd {
+  const p = readProject(ctx.root);
+  if (!p?.runner) return withOverride(ctx, 'test', ['npm', 'test', '--'], files ?? []);
+  const { base, extra } = runnerArgs(p.runner, files);
+  const cmd = withOverride(ctx, 'test', [...runPrefix(p.pm), ...base], extra);
+  const env: Record<string, string> = { CI: '1' };
+  if (p.vmModules) env.NODE_OPTIONS = '--experimental-vm-modules';
+  return { ...cmd, env };
+}
+
+// ---- Stryker configuration ----
+
+export interface StrykerPlan {
+  runner: Runner;
+  /** `file:start-end` ranges, Stryker's own way of limiting mutation to lines. */
+  mutate: string[];
+  files: string[];
+  tmp: string;
+  vmModules: boolean;
+}
+
+export function mutatePatterns(targets: ChangedLines): string[] {
+  return [...targets].flatMap(([file, lines]) => ranges(lines).map(([a, b]) => `${file}:${a}-${b}`));
+}
+
+/**
+ * Stryker's default disableTypeChecks glob covers all of src/, test/ and lib/, and in place
+ * that would rewrite every one of those files. Limit it to the files we back up.
+ */
+export function typeCheckGlob(files: string[]): string | false {
+  if (files.length === 0 || files.some((f) => /[{}[\]*?!,]/.test(f))) return false;
+  return files.length === 1 ? (files[0] ?? false) : `{${files.join(',')}}`;
+}
+
+/** Plugins named explicitly: Stryker's '@stryker-mutator/*' glob finds nothing under Plug'n'Play. */
+export function strykerPlugins(runner: string, checkers: unknown): string[] {
+  const out = runner === 'command' ? [] : [`@stryker-mutator/${runner}-runner`];
+  if (Array.isArray(checkers)) for (const c of checkers) if (typeof c === 'string') out.push(`@stryker-mutator/${c}-checker`);
+  return out;
+}
+
+/** The project's own Stryker options, with ours on top for scope, output and in-place mode. */
+export function strykerConfig(base: Record<string, unknown>, plan: StrykerPlan): Record<string, unknown> {
+  const runner = typeof base.testRunner === 'string' ? base.testRunner : plan.runner;
+  const nodeArgs = plan.vmModules && base.testRunnerNodeArgs === undefined ? { testRunnerNodeArgs: ['--experimental-vm-modules'] } : {};
+  return {
+    ...base,
+    ...nodeArgs,
+    testRunner: runner,
+    plugins: Array.isArray(base.plugins) ? base.plugins : strykerPlugins(runner, base.checkers),
+    coverageAnalysis: base.coverageAnalysis ?? 'perTest',
+    mutate: plan.mutate,
+    inPlace: true,
+    tempDirName: join(plan.tmp, 'stryker-tmp'),
+    cleanTempDir: 'always',
+    incremental: false,
+    allowEmpty: true,
+    reporters: ['json'],
+    jsonReporter: { fileName: join(plan.tmp, 'mutation.json') },
+    disableTypeChecks: typeCheckGlob(plan.files),
+    fileLogLevel: 'off',
+    logLevel: 'info',
+  };
+}
+
+export async function loadStrykerConfig(root: string, log: (m: string) => void): Promise<Record<string, unknown>> {
+  const name = STRYKER_CONFIGS.find((n) => existsSync(join(root, n)));
+  if (!name) return {};
+  const path = join(root, name);
+  try {
+    const loaded: unknown = name.endsWith('.json') ? readJson(path) : await importDefault(path);
+    if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) return loaded as Record<string, unknown>;
+    log(`${name} does not export an options object; using Catchwright's defaults`);
+  } catch (e) {
+    log(`could not load ${name} (${String(e)}); using Catchwright's defaults`);
+  }
+  return {};
+}
+
+async function importDefault(path: string): Promise<unknown> {
+  const mod = (await import(pathToFileURL(path).href)) as { default?: unknown };
+  return mod.default ?? mod;
+}
+
+// ---- Stryker report ----
+
+interface Position {
+  line: number;
+  column: number;
+}
+
+export interface StrykerMutantJson {
+  mutatorName: string;
+  replacement?: string;
+  status: string;
+  location: { start: Position; end: Position };
+}
+
+export interface StrykerReport {
+  files: Record<string, { mutants: StrykerMutantJson[] }>;
+  projectRoot?: string;
+  framework?: { name?: string; version?: string };
+}
+
+const STATUS: Record<string, MutantStatus> = {
+  Killed: 'killed',
+  Survived: 'survived',
+  NoCoverage: 'no_coverage',
+  Timeout: 'timeout',
+  CompileError: 'error',
+  RuntimeError: 'error',
+  Pending: 'error',
+};
+
+function repoPath(file: string, root: string): string {
+  const rel = isAbsolute(file) ? relative(root, file) : file;
+  return rel.split(sep).join('/').replace(/\\/g, '/');
+}
+
+/**
+ * Stryker's own mutant ids are positions in one run's list, so we build ours from where the
+ * mutant is. Several mutants can share a start and a mutator (`a && b` -> `true` and `false`):
+ * those get an ordinal, ordered by their end and replacement, which is fixed for a given source.
+ */
+export function parseStrykerReport(report: StrykerReport, root: string): Mutant[] {
+  const groups = new Map<string, Array<{ m: StrykerMutantJson; file: string }>>();
+  for (const [name, data] of Object.entries(report.files)) {
+    const file = repoPath(name, report.projectRoot ?? root);
+    for (const m of data.mutants) {
+      if (m.status === 'Ignored') continue;
+      const key = `${file}:${m.location.start.line}:${m.location.start.column}:${m.mutatorName}`;
+      groups.set(key, [...(groups.get(key) ?? []), { m, file }]);
+    }
+  }
+  const out: Mutant[] = [];
+  for (const [key, group] of groups) {
+    group.sort((a, b) => sortKey(a.m).localeCompare(sortKey(b.m)));
+    group.forEach(({ m, file }, i) => out.push(toMutant(group.length > 1 ? `${key}:${i + 1}` : key, file, m)));
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function sortKey(m: StrykerMutantJson): string {
+  const pad = (n: number): string => String(n).padStart(8, '0');
+  return `${pad(m.location.end.line)}:${pad(m.location.end.column)}:${m.replacement ?? ''}`;
+}
+
+function toMutant(id: string, file: string, m: StrykerMutantJson): Mutant {
+  const mutant: Mutant = { id, file, line: m.location.start.line, mutator: m.mutatorName, status: STATUS[m.status] ?? 'error' };
+  if (m.replacement !== undefined) mutant.replacement = m.replacement;
+  return mutant;
+}
+
+function toolName(report: StrykerReport | undefined): string {
+  const v = report?.framework?.version;
+  return v ? `StrykerJS ${v}` : 'StrykerJS';
+}
+
+// ---- mutate ----
+
+/** Only real source: declaration files hold no code to mutate. */
+export function mutateTargets(changed: ChangedLines): ChangedLines {
+  return new Map([...changed].filter(([f, lines]) => owns(f) && !isTestFile(f) && !DECLARATION.test(f) && lines.length > 0));
+}
+
+/** Keeps the files Stryker rewrites and the repo root listing, to put both back afterwards. */
+export function guardTree(root: string, files: string[]): { restore: () => void } {
+  const saved = new Map(files.map((f) => [f, readText(join(root, f))]));
+  const before = new Set(readdirSync(root));
+  return {
+    restore(): void {
+      for (const [f, text] of saved) {
+        if (text !== undefined && readText(join(root, f)) !== text) writeFileSync(join(root, f), text);
+      }
+      for (const entry of readdirSync(root)) {
+        if (!before.has(entry) && LEFTOVER.test(entry)) rmSync(join(root, entry), { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+async function mutate(ctx: AdapterContext, changed: ChangedLines): Promise<MutationRun> {
+  const started = Date.now();
+  const targets = mutateTargets(changed);
+  const project = readProject(ctx.root);
+  if (targets.size === 0) return { tool: 'StrykerJS', ms: 0, mutants: [] };
+  if (!project?.runner) throw new Error('StrykerJS: no vitest or jest set up in package.json; Catchwright v0.1 supports those two runners');
+  const files = [...targets.keys()];
+  const tmp = mkdtempSync(join(tmpdir(), 'catchwright-stryker-'));
+  const guard = guardTree(ctx.root, files);
+  try {
+    const plan = { runner: project.runner, mutate: mutatePatterns(targets), files, tmp, vmModules: project.vmModules };
+    const config = strykerConfig(await loadStrykerConfig(ctx.root, ctx.log), plan);
+    const configPath = join(tmp, 'stryker.config.json');
+    writeFileSync(configPath, JSON.stringify(config, null, 1));
+    const cmd = withOverride(ctx, 'mutate', [...runPrefix(project.pm), 'stryker', 'run'], [configPath]);
+    ctx.log(`StrykerJS on ${plan.mutate.length} line range(s) in ${files.length} file(s)`);
+    const r = await exec({ ...cmd, env: { CI: '1' } });
+    const report = readJson<StrykerReport>(join(tmp, 'mutation.json'));
+    if (!report) {
+      const why = r.timedOut ? `timed out after ${ctx.timeoutMs} ms` : `exited with ${r.code} and wrote no report`;
+      throw new Error(`StrykerJS ${why}:\n${tailLines(r)}`);
+    }
+    const mutants = onChangedLines(parseStrykerReport(report, ctx.root), targets);
+    return { tool: toolName(report), ms: Date.now() - started, mutants };
+  } finally {
+    guard.restore();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// ---- tools ----
+
+export function addDevCommand(pm: PackageManager): string {
+  return { npm: 'npm install --save-dev', pnpm: 'pnpm add -D', yarn: 'yarn add -D', bun: 'bun add -d' }[pm];
+}
+
+/** Installed where the project resolves it: Plug'n'Play's map, or node_modules here or above. */
+export function installed(root: string, p: JsProject, name: string): boolean {
+  if (p.pnp) return has(root, '.pnp.cjs', '.pnp.js');
+  for (let dir = root; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'node_modules', name, 'package.json'))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+function packageCheck(root: string, p: JsProject, name: string, add: string): ToolCheck {
+  const declared = name in { ...p.pkg.dependencies, ...p.pkg.devDependencies };
+  const present = declared && installed(root, p, name);
+  return { name, present, install: declared ? `${p.pm} install` : `${addDevCommand(p.pm)} ${add}` };
+}
+
+async function tools(ctx: AdapterContext): Promise<ToolCheck[]> {
+  const checks = [await toolCheck('node', 'node', 'Install Node.js 20 or newer from https://nodejs.org')];
+  const p = readProject(ctx.root);
+  if (!p) return [...checks, { name: 'package.json', present: false, install: 'Catchwright needs a package.json at the repository root' }];
+  if (p.pm === 'pnpm' || p.pm === 'yarn') checks.push(await toolCheck(p.pm, p.pm, `corepack enable (or npm install -g ${p.pm})`));
+  if (!p.runner) {
+    const install = 'Catchwright v0.1 supports vitest and jest only; set one up as the test script in package.json';
+    return [...checks, { name: 'vitest or jest', present: false, install }];
+  }
+  const plugin = `@stryker-mutator/${p.runner}-runner`;
+  checks.push(packageCheck(ctx.root, p, p.runner, p.runner));
+  checks.push(packageCheck(ctx.root, p, '@stryker-mutator/core', `@stryker-mutator/core ${plugin}`));
+  checks.push(packageCheck(ctx.root, p, plugin, plugin));
+  return checks;
+}
+
+// ---- test guide ----
+
+/** Test files of the repo (bounded walk), repo-relative. */
+export function listTestFiles(root: string, limit = 20_000): string[] {
+  const out: string[] = [];
+  const stack = [''];
+  let seen = 0;
+  while (stack.length > 0 && seen < limit) {
+    const dir = stack.pop() ?? '';
+    let entries;
+    try {
+      entries = readdirSync(join(root, dir), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      seen++;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory() && !SKIP_DIRS.has(e.name)) stack.push(rel);
+      else if (e.isFile() && TEST_NAME.test(e.name)) out.push(rel);
+    }
+  }
+  return out.sort();
+}
+
+function stem(file: string): string {
+  return NAME.base(file).replace(/\.(?:test|spec)\.[^.]+$/, '').replace(/\.[^.]+$/, '');
+}
+
+function extOf(file: string): string {
+  return /\.[^./]+$/.exec(file)?.[0] ?? '.ts';
+}
+
+/** Where a test for `source` goes: next to its existing test, else by the repo's majority layout. */
+export function suggestTestPath(source: string, tests: string[], exists: (f: string) => boolean): { path: string; existing?: string } {
+  const s = stem(source);
+  const dir = NAME.dir(source);
+  const existing = tests.find((t) => stem(t) === s && NAME.dir(t) === dir) ?? tests.find((t) => stem(t) === s);
+  const suffix = (existing ?? '').includes('.spec.') || majoritySpec(tests) ? '.spec' : '.test';
+  const ext = extOf(source);
+  const testDir = existing ? NAME.dir(existing) : layoutDir(source, tests);
+  const at = (tag: string): string => `${testDir ? `${testDir}/` : ''}${s}${tag}${suffix}${ext}`;
+  let path = at('');
+  for (let i = 1; exists(path); i++) path = at(i === 1 ? '.catchwright' : `.catchwright${i}`);
+  return existing ? { path, existing } : { path };
+}
+
+function majoritySpec(tests: string[]): boolean {
+  const spec = tests.filter((t) => t.includes('.spec.')).length;
+  return spec > tests.length - spec;
+}
+
+function layoutDir(source: string, tests: string[]): string {
+  const dir = NAME.dir(source);
+  const count = (f: (t: string) => boolean): number => tests.filter(f).length;
+  const nested = count((t) => t.includes('__tests__/'));
+  const top = ['test', 'tests'].map((d) => ({ d, n: count((t) => t.startsWith(`${d}/`)) })).sort((a, b) => b.n - a.n)[0];
+  const colocated = tests.length - nested - (top?.n ?? 0);
+  if (nested > colocated && nested >= (top?.n ?? 0)) return dir ? `${dir}/__tests__` : '__tests__';
+  if (top && top.n > colocated) return [top.d, ...dir.split('/').filter((p) => p !== '' && p !== 'src')].join('/');
+  return dir;
+}
+
+function importLines(root: string, file: string): string[] {
+  const text = readText(join(root, file)) ?? '';
+  return text
+    .split('\n')
+    .filter((l) => /^\s*import\s|require\(/.test(l))
+    .slice(0, 6);
+}
+
+function testGuide(root: string, sources: string[]): string {
+  const p = readProject(root);
+  const tests = listTestFiles(root);
+  const ctx: AdapterContext = { root, timeoutMs: 0, overrides: {}, log: () => undefined };
+  const runner = p?.runner ?? 'the project test runner';
+  const how = p ? `${p.pm}${p.pnp ? " with Yarn Plug'n'Play" : ''}` : 'npm';
+  const lines = [`JavaScript/TypeScript project; tests run with ${runner} (${how}).`, '', 'Add these new test files (never edit existing files):'];
+  const picks = sources.map((s) => ({ s, ...suggestTestPath(s, tests, (f) => existsSync(join(root, f))) }));
+  for (const { s, path, existing } of picks) lines.push(`- ${s}: ${path}${existing ? ` (existing tests: ${existing}, read it first)` : ''}`);
+  const sample = picks.find((x) => x.existing)?.existing ?? tests[0];
+  if (sample) lines.push('', `Match the existing style. ${sample} starts with:`, ...importLines(root, sample).map((l) => `  ${l}`));
+  lines.push(
+    '',
+    'Import the code under test by relative path, as existing tests do. Keep tests deterministic: no network, no real clock or randomness.',
+    'Keep the .test. or .spec. part of the file name, so the runner picks the file up.',
+  );
+  const first = picks[0];
+  if (first) lines.push('', `Run one file: ${testCommand(ctx, [first.path]).argv.join(' ')}`);
+  return lines.join('\n');
+}
+
+export const typescriptAdapter: Adapter = {
+  lang: 'typescript',
+  mutationTool: 'StrykerJS',
+  owns,
+  isTestFile,
+  detect: (root) => readProject(root)?.runner !== undefined,
+  testGuide,
+  testCommand,
+  mutate,
+  tools,
+};

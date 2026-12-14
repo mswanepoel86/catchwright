@@ -1,0 +1,75 @@
+// The report a reviewer reads: what the existing tests missed, what the new
+// tests catch, which files were kept, and why the rest were dropped.
+import type { Plan } from './plan.js';
+import { isMissed, percent, score } from './score.js';
+import type { Verdict } from './verify.js';
+
+const REASONS: Record<string, string> = {
+  'not-a-test': 'not a test file, removed',
+  fails: 'fails on the current code',
+  flaky: 'flaky',
+  'breaks-suite': 'breaks the full suite',
+  'catches-nothing': 'catches no mutant the existing tests missed',
+  redundant: 'the other kept files already catch what it catches',
+};
+
+export interface Report {
+  plan: Pick<Plan, 'base' | 'head' | 'sha' | 'runs' | 'skipped'>;
+  verdict: Verdict;
+  agent?: { kind: string; ms: number; exit: number };
+  rounds: number;
+}
+
+function row(l: Verdict['langs'][number]): string {
+  const b = score(l.before.mutants);
+  const a = score(l.after.mutants);
+  return `| ${l.lang} | ${b.caught} of ${b.caught + b.missed} (${percent(b.ratio)}) | ${a.caught} of ${a.caught + a.missed} (${percent(a.ratio)}) | ${l.newlyCaught.length} |`;
+}
+
+function survivors(v: Verdict): string[] {
+  const left = v.langs.flatMap((l) => l.after.mutants.filter(isMissed));
+  if (left.length === 0) return [];
+  const lines = left.slice(0, 25).map((m) => `- \`${m.file}:${m.line}\` ${m.mutator}${m.replacement ? `: \`${m.replacement.trim().slice(0, 100).replaceAll('`', "'")}\`` : ''}`);
+  if (left.length > 25) lines.push(`- and ${left.length - 25} more`);
+  return ['', '### Still not caught', '', 'Some may be equivalent mutants (no behaviour change); the rest are gaps worth a look.', '', ...lines];
+}
+
+/** The one-line answer at the top. */
+export function headline(v: Verdict): string {
+  const extra = v.langs.reduce((n, l) => n + l.newlyCaught.length, 0);
+  const missedBefore = v.langs.reduce((n, l) => n + score(l.before.mutants).missed, 0);
+  if (missedBefore === 0) return 'The existing tests already catch every mutant on the changed lines. Nothing to add.';
+  if (v.kept.length === 0) return `The existing tests miss ${missedBefore} mutant(s) on the changed lines, and no new test earned its place.`;
+  return `${v.kept.length} new test file(s) catch ${extra} of the ${missedBefore} mutant(s) the existing tests missed.`;
+}
+
+export function toMarkdown(r: Report): string {
+  const v = r.verdict;
+  const out = [
+    '## Catchwright',
+    '',
+    headline(v),
+    '',
+    '| Language | Caught before | Caught after | Newly caught |',
+    '|---|---|---|---|',
+    ...v.langs.map(row),
+  ];
+  if (v.kept.length > 0) out.push('', '### Kept', '', ...v.kept.map((f) => `- \`${f}\` (passed ${r.plan.runs} of ${r.plan.runs} runs)`));
+  if (v.dropped.length > 0) out.push('', '### Dropped', '', ...v.dropped.map((d) => `- \`${d.file}\`: ${REASONS[d.reason] ?? d.reason}`));
+  if (v.reverted.length > 0) out.push('', `The agent changed ${v.reverted.length} existing file(s); they were put back: ${v.reverted.map((f) => `\`${f}\``).join(', ')}.`);
+  if (v.notes.suspectedBugs.length > 0) {
+    out.push('', '### Suspected bugs', '', 'The agent thinks the code may not do what the change intends here. Unconfirmed: read before acting.', '');
+    for (const b of v.notes.suspectedBugs) out.push(`- \`${b.file}${b.line ? `:${b.line}` : ''}\`: ${b.why}`);
+  }
+  if (v.notes.equivalent.length > 0) {
+    out.push('', '### Mutants the agent judged equivalent', '', 'These change no behaviour, so no test can catch them. The agent\'s reasons, unchecked:', '');
+    for (const e of v.notes.equivalent) out.push(`- ${e.mutant}: ${e.why}`);
+  }
+  const lostAny = v.langs.flatMap((l) => l.lost);
+  if (lostAny.length > 0) out.push('', `Warning: ${lostAny.length} mutant(s) caught before are no longer caught. That points at a flaky existing test.`);
+  out.push(...survivors(v));
+  if (r.plan.skipped.length > 0) out.push('', `Not checked (no supported build at the repo root): ${r.plan.skipped.map((f) => `\`${f}\``).join(', ')}.`);
+  const agent = r.agent ? `, agent ${r.agent.kind} ${Math.round(r.agent.ms / 1000)} s` : '';
+  out.push('', `<sub>Base ${r.plan.base}, head ${r.plan.sha.slice(0, 12)}, ${r.rounds} round(s)${agent}, checks ${Math.round(v.ms / 1000)} s.</sub>`, '');
+  return out.join('\n');
+}

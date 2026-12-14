@@ -1,0 +1,213 @@
+{
+ "schema_version": 1,
+ "go_module": "github.com/urfave/cli/v3",
+ "mutants_total": 779,
+ "mutants_killed": 0,
+ "mutants_lived": 0,
+ "mutants_not_covered": 73,
+ "mutants_runnable": 706,
+ "files": [
+  {
+   "file_name": "help.go",
+   "mutations": [
+    {
+     "id": "help.go:helpCommandAction:CONDITIONALS_NEGATION#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "helpCommandAction",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 84,
+     "column": 43,
+     "end_line": 84,
+     "end_column": 45
+    },
+    {
+     "id": "help.go:helpCommandAction:INVERT_LOGICAL#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "helpCommandAction",
+     "type": "INVERT_LOGICAL",
+     "status": "RUNNABLE",
+     "line": 113,
+     "column": 23,
+     "end_line": 113,
+     "end_column": 25
+    }
+   ]
+  },
+  {
+   "file_name": "scripts/build.go",
+   "mutations": [
+    {
+     "id": "scripts/build.go:main:CONDITIONALS_NEGATION#1",
+     "package": "github.com/urfave/cli/v3/scripts",
+     "function": "main",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "NOT COVERED",
+     "line": 52,
+     "column": 68,
+     "end_line": 52,
+     "end_column": 70
+    }
+   ]
+  },
+  {
+   "file_name": "value_source.go",
+   "mutations": [
+    {
+     "id": "value_source.go:ValueSourceChain.EnvKeys:INVERT_LOGICAL#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "ValueSourceChain.EnvKeys",
+     "type": "INVERT_LOGICAL",
+     "status": "RUNNABLE",
+     "line": 63,
+     "column": 40,
+     "end_line": 63,
+     "end_column": 42
+    },
+    {
+     "id": "value_source.go:fileValueSource.Lookup:CONDITIONALS_NEGATION#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "fileValueSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 154,
+     "column": 27,
+     "end_line": 154,
+     "end_column": 29
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_NEGATION#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 200,
+     "column": 10,
+     "end_line": 200,
+     "end_column": 12
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:INVERT_LOGICAL#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "INVERT_LOGICAL",
+     "status": "RUNNABLE",
+     "line": 200,
+     "column": 16,
+     "end_line": 200,
+     "end_column": 18
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_NEGATION#2",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 200,
+     "column": 33,
+     "end_line": 200,
+     "end_column": 35
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_NEGATION#3",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 207,
+     "column": 19,
+     "end_line": 207,
+     "end_column": 21
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:CONDITIONALS_BOUNDARY#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "CONDITIONALS_BOUNDARY",
+     "status": "RUNNABLE",
+     "line": 207,
+     "column": 19,
+     "end_line": 207,
+     "end_column": 21
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:ARITHMETIC_BASE#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "ARITHMETIC_BASE",
+     "status": "RUNNABLE",
+     "line": 208,
+     "column": 50,
+     "end_line": 208,
+     "end_column": 51
+    },
+    {
+     "id": "value_source.go:mapSource.Lookup:ARITHMETIC_BASE#2",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapSource.Lookup",
+     "type": "ARITHMETIC_BASE",
+     "status": "RUNNABLE",
+     "line": 228,
+     "column": 43,
+     "end_line": 228,
+     "end_column": 44
+    },
+    {
+     "id": "value_source.go:mapValueSource.Lookup:CONDITIONALS_NEGATION#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapValueSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 267,
+     "column": 15,
+     "end_line": 267,
+     "end_column": 17
+    },
+    {
+     "id": "value_source.go:mapValueSource.Lookup:INVERT_LOGICAL#1",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapValueSource.Lookup",
+     "type": "INVERT_LOGICAL",
+     "status": "RUNNABLE",
+     "line": 267,
+     "column": 32,
+     "end_line": 267,
+     "end_column": 34
+    },
+    {
+     "id": "value_source.go:mapValueSource.Lookup:CONDITIONALS_NEGATION#2",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapValueSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 267,
+     "column": 45,
+     "end_line": 267,
+     "end_column": 47
+    },
+    {
+     "id": "value_source.go:mapValueSource.Lookup:CONDITIONALS_NEGATION#3",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapValueSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 268,
+     "column": 37,
+     "end_line": 268,
+     "end_column": 39
+    },
+    {
+     "id": "value_source.go:mapValueSource.Lookup:CONDITIONALS_NEGATION#4",
+     "package": "github.com/urfave/cli/v3",
+     "function": "mapValueSource.Lookup",
+     "type": "CONDITIONALS_NEGATION",
+     "status": "RUNNABLE",
+     "line": 269,
+     "column": 56,
+     "end_line": 269,
+     "end_column": 58
+    }
+   ]
+  }
+ ]
+}
