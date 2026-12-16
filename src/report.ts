@@ -1,5 +1,6 @@
 // The report a reviewer reads: what the existing tests missed, what the new
 // tests catch, which files were kept, and why the rest were dropped.
+import type { ChallengeResult } from './challenge.js';
 import type { Plan } from './plan.js';
 import { isMissed, percent, score } from './score.js';
 import type { Dropped, Verdict } from './verify.js';
@@ -23,6 +24,24 @@ export interface Report {
   verdict: Verdict;
   agent?: { kind: string; ms: number; exit: number };
   rounds: number;
+  /** The challenge round's result, when one ran. */
+  challenge?: ChallengeResult;
+}
+
+/** What the challenge round did to the claims that mutants can't be caught. */
+export function challengeLines(c: ChallengeResult): string[] {
+  if (c.covered.length === 0) return ['', '### Challenge', '', `The agent made ${c.claims} claim(s) that a mutant can't be caught, but none named a mutant that was still missed, so nothing was tested.`];
+  const wrong = c.refuted.length;
+  const said = `The agent said ${c.covered.length} surviving mutant(s) can't be caught. A second agent tried to catch them:`;
+  return [
+    '',
+    '### Challenge',
+    '',
+    said,
+    '',
+    `- ${wrong} were caught after all, so those claims were wrong.`,
+    `- ${c.upheld.length} are still missed; both agents now say they can't be caught. Still unchecked: read the reasons below.`,
+  ];
 }
 
 function row(l: Verdict['langs'][number]): string {
@@ -82,6 +101,7 @@ export function toMarkdown(r: Report): string {
     out.push('', '### Suspected bugs', '', 'The agent thinks the code may be wrong here, in or near the change. Unconfirmed: read before acting.', '');
     for (const b of v.notes.suspectedBugs) out.push(`- \`${b.file}${b.line ? `:${b.line}` : ''}\`: ${b.why}`);
   }
+  if (r.challenge) out.push(...challengeLines(r.challenge));
   if (v.notes.equivalent.length > 0) {
     out.push('', '### Mutants the agent judged equivalent', '', 'These change no behaviour, so no test can catch them. The agent\'s reasons, unchecked:', '');
     for (const e of v.notes.equivalent) out.push(`- ${e.mutant}: ${e.why}`);

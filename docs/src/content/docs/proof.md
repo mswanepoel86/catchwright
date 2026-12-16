@@ -221,6 +221,51 @@ What to keep in mind:
   needed a `suite` override in `.catchwright.json` to skip tests that call the
   internet.
 
+## Challenging "can't be caught"
+
+After the integration round and the immer round, 52 mutants were still alive
+across 7 changes, and the agent had claimed most of them can't be caught by any
+test. Its claims named 31 of the 52. A fresh agent was given the survivors and
+the claims, told the claims may be wrong, and asked to catch what it could. Its
+tests went through the same checks.
+
+| Change | Alive | Claimed | Claims wrong | Caught in all |
+|---|---|---|---|---|
+| jsoup `8ca4902f` | 36 | 18 | 10 | **28** |
+| unstorage `d72c1e5` | 5 | 3 | 3 | **5** |
+| sqlite-utils `cfcf5d7` | 5 | 5 | 1 | 1 |
+| sqlite-utils `553b23a` | 1 | 1 | 0 | 0 |
+| immer `182009b` | 2 | 1 | 1 | 1 |
+| immer `45a52a7` | 1 | 1 | 1 | **1** |
+| immer `b4a70d1` | 2 | 2 | 0 | 0 |
+| **Total** | **52** | **31** | **16** | **36** |
+
+16 of the 31 claims were wrong: the mutant was caught after all. Every kept file
+passed 10 of 10 runs and the suite, and no mutant caught before was lost.
+On jsoup the new tests caught 126 of 134 mutants, against 62 for the authors'.
+The sqlite-utils claim it disproved was a real one: if an application registers
+its own `count()` in SQLite, a null count comes back as `None`, and the mutant
+then raises an error.
+
+Is that only a second try? On 4 of the changes, a separate copy got a plain
+extra round instead: the same survivors, without the claims and without being
+told to doubt them. It caught 24 of the 45 that the challenge round's 35 came
+from: 18 against 28 on jsoup, 0 against 1 on immer `45a52a7` (where the plain
+round made the same claim as the first agent), and the same on the other two.
+
+What to keep in mind:
+
+- Two of the unstorage catches rest on a test that checks the encoding argument
+  passed to `writeFile`, because the bytes on disk are the same either way. In
+  the plain round the same two mutants also read as caught with no such test,
+  so the mutation tool may be noisy there; without them, 14 claims were wrong.
+- Some jsoup catches read package-private state (the buffer pool, the cap), as
+  in the first jsoup round.
+- 15 claims stand, now made by two agents. Most look right on reading (an
+  `|=` that always sees equal flags, a sort key that never reaches the value),
+  but they are still claims for you to check.
+- 7 changes is a small sample, and most of the gain is on one large change.
+
 ## Limits of the evidence
 
 - The integration round is 10 changes in 6 projects. It shows the method holds
@@ -232,4 +277,6 @@ What to keep in mind:
 - Mutation testing measures whether tests notice changes to the code. It
   doesn't prove the tests describe the right behaviour; the review is still yours.
 - Some surviving mutants are equivalent (they don't change behaviour). The agent
-  lists the ones it believes are equivalent, with a reason, so you can check.
+  lists the ones it believes are equivalent, with a reason, and a second agent
+  tries to catch them before the report, so the ones left have been tried twice.
+  Read them anyway.

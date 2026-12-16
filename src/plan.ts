@@ -9,7 +9,7 @@ import { changedLines, diffText, headSha, snapshot } from './git.js';
 import { buildPrompt } from './prompt.js';
 import { score, scoreText } from './score.js';
 import { loadStandards, renderStandards } from './standards.js';
-import type { Adapter, AdapterContext, ChangedLines, Cmd, Kind, Lang, MutationRun } from './types.js';
+import type { Adapter, AdapterContext, ChangedLines, Cmd, Equivalent, Kind, Lang, MutationRun } from './types.js';
 
 export type Overrides = Partial<Record<Lang, { test?: string[]; suite?: string[]; mutate?: string[] }>>;
 
@@ -46,6 +46,8 @@ export interface Plan {
   head?: string;
   sha: string;
   runs: number;
+  /** The kind of test asked for; older plans have none and mean unit. */
+  kind?: Kind;
   timeoutMs: number;
   overrides: Overrides;
   langs: LangPlan[];
@@ -55,6 +57,8 @@ export interface Plan {
   promptPath: string;
   notesPath: string;
   createdAt: string;
+  /** Set on a challenge round: the earlier agent's claims that the survivors can't be caught. */
+  claims?: Equivalent[];
 }
 
 export function contextFor(s: Pick<Settings, 'root' | 'timeoutMs' | 'overrides' | 'log'>, lang: Lang): AdapterContext {
@@ -106,7 +110,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
   return langs;
 }
 
-export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath: string): string {
+export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath: string, claims?: Equivalent[]): string {
   const survivors = langs.flatMap((l) => l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage'));
   const caught = langs.reduce((n, l) => n + score(l.before.mutants).caught, 0);
   const unbuilt = langs.reduce((n, l) => n + score(l.before.mutants).errors, 0);
@@ -125,6 +129,7 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
     notesPath,
     runs: s.runs,
     kind: s.kind ?? 'unit',
+    ...(claims && claims.length > 0 ? { claims } : {}),
   });
 }
 
@@ -148,6 +153,7 @@ export async function prepare(s: Settings): Promise<Plan> {
     ...(s.head ? { head: s.head } : {}),
     sha: await headSha(root),
     runs: s.runs,
+    kind: s.kind ?? 'unit',
     timeoutMs: s.timeoutMs,
     overrides: s.overrides,
     langs,

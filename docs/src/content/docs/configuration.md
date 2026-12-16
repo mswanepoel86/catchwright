@@ -14,6 +14,7 @@ Everything has a default; `.catchwright.json` at the project root is optional.
   "kind": "unit",
   "rounds": 1,
   "prune": false,
+  "challenge": true,
   "timeoutMinutes": 30,
   "agentTimeoutMinutes": 30,
   "languages": {
@@ -33,6 +34,7 @@ Everything has a default; `.catchwright.json` at the project root is optional.
 | `kind` | `unit`, or `integration` for tests through a real database, HTTP server, files or process | `unit` |
 | `rounds` | agent rounds, each aimed at what still survives | 1 |
 | `prune` | drop files that catch nothing the others don't | false |
+| `challenge` | after the rounds, a fresh agent tries to catch what the last one said can't be caught | true |
 | `timeoutMinutes` | limit for one test or mutation run | 30 |
 | `agentTimeoutMinutes` | limit for the agent | 30 |
 | `languages.<lang>.test` | replaces the test runner; file paths are appended | |
@@ -68,12 +70,13 @@ can't be replaced.
 catchwright run      prepare, run the agent, verify, report
 catchwright prepare  write the agent's brief and stop
 catchwright verify   check what an agent wrote after prepare (--out DIR)
+catchwright challenge  after verify: brief a fresh agent on the "can't be caught" claims (--out DIR)
 catchwright score    mutation score of the existing tests on the changed lines
 catchwright doctor   which languages and tools are ready
 ```
 
 Options: `--base`, `--head`, `--issue FILE`, `--agent`, `--model`, `--runs`,
-`--kind unit|integration`, `--rounds`, `--prune`, `--out DIR`, `--root DIR`. Exit code 0 when the run
+`--kind unit|integration`, `--rounds`, `--prune`, `--no-challenge`, `--out DIR`, `--root DIR`. Exit code 0 when the run
 finished (whatever it kept), 1 on an error, 2 on bad usage.
 
 ## Integration tests

@@ -13,7 +13,9 @@ them, then keeps only the new test files that:
 4. together catch at least one bug your existing tests missed (with `--prune`,
    each file must catch one the others don't).
 
-Everything else is reverted, with the reason in the report.
+Everything else is reverted, with the reason in the report. When the agent says
+a surviving bug can't be caught, a second agent tries to catch it anyway: on 7
+real changes, 16 of 31 such claims were wrong.
 
 ```sh
 npx catchwright doctor            # which languages and tools are ready

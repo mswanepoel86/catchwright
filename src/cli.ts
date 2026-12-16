@@ -1,14 +1,16 @@
-// Command-line entry: catchwright run | prepare | verify | score | doctor.
-import { readFileSync } from 'node:fs';
+// Command-line entry: catchwright run | prepare | verify | challenge | score | doctor.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ADAPTERS, route } from './adapters/index.js';
 import type { AgentKind } from './agents.js';
+import { judge, worthChallenging } from './challenge.js';
 import type { Kind } from './types.js';
 import { loadConfig, type Config } from './config.js';
 import { changedLines } from './git.js';
-import { contextFor, nothingToDo, prepare, readPlan, type Settings } from './plan.js';
-import { run, writeReport } from './run.js';
+import { contextFor, nothingToDo, prepare, readPlan, type Plan, type Settings } from './plan.js';
+import type { Report } from './report.js';
+import { archiveRound, nextRound, run, writeReport } from './run.js';
 import { percent, score } from './score.js';
 import { verify } from './verify.js';
 
@@ -18,6 +20,8 @@ Usage:
   catchwright run      [options]   prepare, run the agent, verify, report
   catchwright prepare  [options]   write the agent's brief and stop (run any agent yourself)
   catchwright verify   --out DIR   check what an agent wrote after prepare
+  catchwright challenge --out DIR  after verify: brief a fresh agent to catch what the
+                                   last one said can't be caught, then verify again
   catchwright score    [options]   mutation score of the existing tests on the changed lines
   catchwright doctor   [options]   which languages and tools are ready here
 
@@ -31,6 +35,7 @@ Options:
   --kind KIND       unit | integration: the kind of test to write (default unit)
   --rounds N        agent rounds, each aimed at what still survives (default 1)
   --prune           drop kept files that add nothing the others don't catch
+  --no-challenge    run: skip the challenge round on "can't be caught" claims
   --out DIR         run directory (default .catchwright/runs/<time>)
   --root DIR        project root (default: current directory)
   -h, --help        this text
@@ -47,6 +52,7 @@ const OPTIONS = {
   kind: { type: 'string' },
   rounds: { type: 'string' },
   prune: { type: 'boolean' },
+  'no-challenge': { type: 'boolean' },
   out: { type: 'string' },
   root: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
@@ -127,6 +133,39 @@ async function scoreOnly(s: Settings, print: (t: string) => void): Promise<void>
   }
 }
 
+/** The whole loop with the agent from the options and config. */
+async function runAll(v: Values, cfg: Config, s: Settings): Promise<string> {
+  const model = v.model ?? cfg.model;
+  const agent = { kind: agentKind(v.agent, cfg), ...(model ? { model } : {}), ...(cfg.command ? { command: cfg.command } : {}), timeoutMs: cfg.agentTimeoutMinutes * 60_000 };
+  const { markdown } = await run({ ...s, agent, rounds: count(v.rounds, cfg.rounds, 'rounds'), prune: v.prune ?? cfg.prune, challenge: v['no-challenge'] ? false : cfg.challenge });
+  return markdown;
+}
+
+/** Checks what the agent wrote; after a challenge brief, also says which claims were wrong. */
+async function verifyRun(outDir: string, prune: boolean, log: (t: string) => void): Promise<string> {
+  const plan = readPlan(outDir);
+  const verdict = await verify(plan, { outDir, prune, log });
+  const challenge = plan.claims ? judge(plan.claims, plan.langs.map((l) => l.before), verdict.langs.map((l) => l.after)) : undefined;
+  return writeReport(outDir, { plan, verdict, rounds: 1, ...(challenge ? { challenge } : {}) });
+}
+
+/** Writes a challenge brief over the last verdict in the run directory, keeping the earlier round's files. */
+async function challengeBrief(s: Settings, plan: Plan): Promise<string> {
+  const reportPath = join(s.outDir, 'report.json');
+  if (!existsSync(reportPath)) throw new UsageError('challenge needs a run directory that verify has checked (no report.json)');
+  const { verdict } = JSON.parse(readFileSync(reportPath, 'utf8')) as Report;
+  const claims = verdict.notes.equivalent;
+  if (!worthChallenging(claims, verdict.langs.map((l) => l.after))) {
+    return claims.length === 0 ? 'Nothing to challenge: the agent claimed no mutant can\'t be caught.' : 'Nothing to challenge: every mutant is caught.';
+  }
+  let round = 1;
+  while (existsSync(join(s.outDir, `plan-${round}.json`))) round++;
+  archiveRound(s.outDir, round);
+  const next = await nextRound({ ...s, kind: plan.kind ?? s.kind ?? 'unit' }, plan, verdict, claims);
+  writeFileSync(join(s.outDir, 'plan.json'), `${JSON.stringify(next, null, 2)}\n`);
+  return `Challenge brief (${claims.length} claim(s)): ${next.promptPath}\nWhen the agent is done: catchwright verify --out ${s.outDir}`;
+}
+
 export async function main(args: string[], print: (t: string) => void = (t) => process.stdout.write(`${t}\n`)): Promise<number> {
   const { values: v, positionals } = parse(args);
   const command = positionals[0];
@@ -140,9 +179,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
   const s = settings(v, cfg, root, log);
   switch (command) {
     case 'run': {
-      const agent = { kind: agentKind(v.agent, cfg), ...(v.model ?? cfg.model ? { model: v.model ?? cfg.model } : {}), ...(cfg.command ? { command: cfg.command } : {}), timeoutMs: cfg.agentTimeoutMinutes * 60_000 };
-      const { markdown } = await run({ ...s, agent, rounds: count(v.rounds, cfg.rounds, 'rounds'), prune: v.prune ?? cfg.prune });
-      print(markdown);
+      print(await runAll(v, cfg, s));
       return 0;
     }
     case 'prepare': {
@@ -153,9 +190,12 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
     }
     case 'verify': {
       if (!v.out) throw new UsageError('verify needs --out, the directory prepare wrote');
-      const plan = readPlan(s.outDir);
-      const verdict = await verify(plan, { outDir: s.outDir, prune: v.prune ?? cfg.prune, log });
-      print(writeReport(s.outDir, { plan, verdict, rounds: 1 }));
+      print(await verifyRun(s.outDir, v.prune ?? cfg.prune, log));
+      return 0;
+    }
+    case 'challenge': {
+      if (!v.out) throw new UsageError('challenge needs --out, a run directory that verify has checked');
+      print(await challengeBrief(s, readPlan(s.outDir)));
       return 0;
     }
     case 'score':

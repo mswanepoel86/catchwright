@@ -71,7 +71,7 @@ test('run keeps only tests that are stable, keep the suite green and catch somet
     });
     const out = join(root, '.catchwright', 'runs', 'r');
     const s = settings(root, base, out);
-    const { report, markdown } = await run({ ...s, rounds: 1, prune: true, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
+    const { report, markdown } = await run({ ...s, rounds: 1, prune: true, challenge: false, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
     const v = report.verdict;
     assert.deepEqual(v.kept.sort(), ['test/good.test.js', 'test/third.test.js']);
     const reasons = Object.fromEntries(v.dropped.map((d) => [d.file, d.reason]));
@@ -152,7 +152,7 @@ test('a second round aims at what still survives and reports against the first b
       "else writeFileSync('test/r2.test.js', 'kills src/a.js:3\\n');",
     ].join('\n'));
     const out = join(root, '.catchwright', 'runs', 'two');
-    const { report } = await run({ ...settings(root, base, out), rounds: 3, prune: false, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
+    const { report } = await run({ ...settings(root, base, out), rounds: 3, prune: false, challenge: false, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
     assert.equal(report.rounds, 2, 'stops once nothing survives');
     assert.deepEqual(report.verdict.kept, ['test/r1.test.js', 'test/r2.test.js']);
     assert.deepEqual(report.verdict.langs[0]?.newlyCaught, ['src/a.js:2', 'src/a.js:3']);
@@ -170,7 +170,7 @@ test('run with nothing to catch skips the agent', async () => {
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'tests');
     const out = join(root, '.catchwright', 'runs', 'n');
-    const { report, markdown } = await run({ ...settings(root, base, out), rounds: 1, prune: false, agent: { kind: 'command', command: ['false'], timeoutMs: 1000 } });
+    const { report, markdown } = await run({ ...settings(root, base, out), rounds: 1, prune: false, challenge: false, agent: { kind: 'command', command: ['false'], timeoutMs: 1000 } });
     assert.equal(report.agent, undefined);
     assert.match(markdown, /already catch every mutant/);
     assert.match(nothingToDo(readPlan(out)) ?? '', /already catch all 3 mutant/);
@@ -193,5 +193,59 @@ test('a suite override replaces only the full-suite run', async () => {
     assert.equal(plan.langs.length, 1);
   } finally {
     cleanup();
+  }
+});
+
+test('a challenge round hands the "can\'t be caught" claims to a fresh agent and counts the wrong ones', async () => {
+  const { root, base, cleanup } = repo();
+  const scratch = mkdtempSync(join(tmpdir(), 'cw-agent-'));
+  try {
+    // Round 1 catches line 2 and claims line 3 can't be caught; the challenger catches line 3.
+    const agent = join(scratch, 'agent.mjs');
+    const out = join(root, '.catchwright', 'runs', 'c');
+    write(scratch, 'agent.mjs', [
+      "import { existsSync, writeFileSync, mkdirSync } from 'node:fs';",
+      "import { join } from 'node:path';",
+      "mkdirSync('test', { recursive: true });",
+      'if (!existsSync(\'test/r1.test.js\')) {',
+      "  writeFileSync('test/r1.test.js', 'kills src/a.js:2\\n');",
+      `  writeFileSync(${JSON.stringify(join(out, 'notes.json'))}, JSON.stringify({ equivalent_mutants: [{ mutant: 'src/a.js:3 Flip', why: 'same output' }] }));`,
+      "} else writeFileSync('test/r2.test.js', 'kills src/a.js:3\\n');",
+    ].join('\n'));
+    const { report, markdown } = await run({ ...settings(root, base, out), rounds: 1, prune: false, challenge: true, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
+    assert.deepEqual(report.challenge, { claims: 1, covered: ['src/a.js:3'], refuted: ['src/a.js:3'], upheld: [] });
+    assert.deepEqual(report.verdict.kept, ['test/r1.test.js', 'test/r2.test.js']);
+    assert.deepEqual(report.verdict.notes.equivalent, [], 'a claim proved wrong is dropped');
+    assert.match(markdown, /1 were caught after all/);
+    assert.match(readFileSync(join(out, 'prompt.md'), 'utf8'), /Catch the bugs another agent said can't be caught[\s\S]*src\/a\.js:3 Flip/);
+  } finally {
+    cleanup();
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('a challenge that catches nothing keeps the claim, now made by two agents', async () => {
+  const { root, base, cleanup } = repo();
+  const scratch = mkdtempSync(join(tmpdir(), 'cw-agent-'));
+  try {
+    const agent = join(scratch, 'agent.mjs');
+    const out = join(root, '.catchwright', 'runs', 'u');
+    write(scratch, 'agent.mjs', [
+      "import { existsSync, writeFileSync, mkdirSync } from 'node:fs';",
+      "mkdirSync('test', { recursive: true });",
+      'if (!existsSync(\'test/r1.test.js\')) {',
+      "  writeFileSync('test/r1.test.js', 'kills src/a.js:2\\n');",
+      `  writeFileSync(${JSON.stringify(join(out, 'notes.json'))}, JSON.stringify({ equivalent_mutants: [{ mutant: 'src/a.js:3 Flip', why: 'same output' }] }));`,
+      "} else process.exit(3);",
+    ].join('\n'));
+    const logs: string[] = [];
+    const { report, markdown } = await run({ ...settings(root, base, out, { log: (t) => logs.push(t) }), rounds: 1, prune: false, challenge: true, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
+    assert.deepEqual(report.challenge?.upheld, ['src/a.js:3']);
+    assert.deepEqual(report.verdict.notes.equivalent, [{ mutant: 'src/a.js:3 Flip', why: 'same output' }]);
+    assert.match(markdown, /1 are still missed; both agents/);
+    assert.ok(logs.some((l) => /challenge agent exited with 3/.test(l)));
+  } finally {
+    cleanup();
+    rmSync(scratch, { recursive: true, force: true });
   }
 });

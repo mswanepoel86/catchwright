@@ -104,3 +104,9 @@ export interface Adapter {
    */
   commandError?(r: ExecResult): string | undefined;
 }
+
+/** An agent's claim that a surviving mutant changes no behaviour, so no test can catch it. */
+export interface Equivalent {
+  mutant: string;
+  why: string;
+}

@@ -16,6 +16,8 @@ export interface Config {
   kind: Kind;
   rounds: number;
   prune: boolean;
+  /** Run a challenge round on the agent's "can't be caught" claims. */
+  challenge: boolean;
   timeoutMinutes: number;
   agentTimeoutMinutes: number;
   languages: Overrides;
@@ -28,6 +30,7 @@ export const DEFAULTS: Config = {
   kind: 'unit',
   rounds: 1,
   prune: false,
+  challenge: true,
   timeoutMinutes: 30,
   agentTimeoutMinutes: 30,
   languages: {},
@@ -65,6 +68,12 @@ function languages(v: unknown): Overrides {
   return out;
 }
 
+function challengeOf(v: unknown): boolean {
+  if (v === undefined) return DEFAULTS.challenge;
+  if (typeof v !== 'boolean') throw new Error('.catchwright.json: challenge must be true or false');
+  return v;
+}
+
 export function parseConfig(text: string): Config {
   const o = JSON.parse(text) as Record<string, unknown>;
   const agent = o['agent'] ?? DEFAULTS.agent;
@@ -81,6 +90,7 @@ export function parseConfig(text: string): Config {
     kind,
     rounds: positive(o['rounds'], 'rounds', DEFAULTS.rounds),
     prune: o['prune'] === true,
+    challenge: challengeOf(o['challenge']),
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),
     agentTimeoutMinutes: positive(o['agentTimeoutMinutes'], 'agentTimeoutMinutes', DEFAULTS.agentTimeoutMinutes),
     languages: languages(o['languages']),

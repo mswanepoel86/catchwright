@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { main, stamp, USAGE } from '../src/cli.js';
-import { repo } from './helpers.js';
+import { prepare } from '../src/plan.js';
+import { writeReport } from '../src/run.js';
+import { verify } from '../src/verify.js';
+import { fakeAdapter, quiet, repo, write } from './helpers.js';
 
 async function capture(args: string[]): Promise<{ code: number; out: string }> {
   const lines: string[] = [];
@@ -31,6 +34,36 @@ test('doctor and score on a repo with no supported project', async () => {
     assert.match(doc.out, /^typescript: no project found\npython: /);
     const sc = await capture(['score', '--root', root, '--base', base, '--head', 'HEAD']);
     assert.equal(sc.out, 'No changed source files in a supported language.');
+  } finally {
+    cleanup();
+  }
+});
+
+test('challenge writes a fresh brief over a checked run and keeps the earlier round\'s files', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, '.catchwright', 'runs', 'c');
+    const adapters = [fakeAdapter()];
+    await assert.rejects(main(['challenge', '--root', root], () => undefined), /challenge needs --out/);
+    const plan = await prepare({ root, base, runs: 3, timeoutMs: 60_000, overrides: {}, outDir: out, log: quiet, adapters });
+    await assert.rejects(main(['challenge', '--root', root, '--out', out], () => undefined), /no report\.json/);
+    write(root, 'test/r1.test.js', 'kills src/a.js:2\n');
+    const check = async (notes: object): Promise<string> => {
+      writeFileSync(plan.notesPath, JSON.stringify(notes));
+      writeReport(out, { plan, verdict: await verify(plan, { outDir: out, prune: false, log: quiet, adapters }), rounds: 1 });
+      return (await capture(['challenge', '--root', root, '--out', out])).out;
+    };
+    assert.match(await check({}), /Nothing to challenge: the agent claimed no mutant/);
+    write(root, 'test/r3.test.js', 'kills src/a.js:3\n');
+    assert.match(await check({ equivalent_mutants: [{ mutant: 'src/a.js:3', why: 'x' }] }), /Nothing to challenge: every mutant is caught/);
+    write(root, 'test/r3.test.js', 'not yet\n');
+    const said = await check({ equivalent_mutants: [{ mutant: 'src/a.js:3 Flip', why: 'same output' }] });
+    assert.match(said, /^Challenge brief \(1 claim\(s\)\): .*prompt\.md\nWhen the agent is done: catchwright verify --out /);
+    for (const f of ['plan-1.json', 'prompt-1.md', 'notes-1.json', 'report-1.json', 'report-1.md']) assert.ok(existsSync(join(out, f)), f);
+    assert.ok(!existsSync(join(out, 'notes.json')));
+    const next = JSON.parse(readFileSync(join(out, 'plan.json'), 'utf8')) as { claims: unknown[]; kind: string };
+    assert.deepEqual(next.claims, [{ mutant: 'src/a.js:3 Flip', why: 'same output' }]);
+    assert.match(readFileSync(join(out, 'prompt.md'), 'utf8'), /Catch the bugs another agent said can't be caught/);
   } finally {
     cleanup();
   }

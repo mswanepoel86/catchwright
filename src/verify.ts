@@ -8,7 +8,7 @@ import { exec, tailLines } from './exec.js';
 import { compare, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
 import { contextFor, suiteCommand, type Plan } from './plan.js';
 import { lost, newlyCaught, score, scoreText } from './score.js';
-import type { Adapter, ExecResult, MutationRun } from './types.js';
+import type { Adapter, Equivalent, ExecResult, MutationRun } from './types.js';
 
 export type DropReason = 'not-a-test' | 'flaky' | 'fails' | 'breaks-suite' | 'catches-nothing' | 'redundant';
 
@@ -32,10 +32,7 @@ export interface SuspectedBug {
   why: string;
 }
 
-export interface Equivalent {
-  mutant: string;
-  why: string;
-}
+export type { Equivalent } from './types.js';
 
 export interface Verdict {
   kept: string[];

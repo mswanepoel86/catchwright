@@ -27,6 +27,8 @@ test('bad settings fail with a message that says what to fix', () => {
   assert.throws(() => parseConfig('{"agent":"gpt"}'), /agent must be one of claude, copilot, command/);
   assert.throws(() => parseConfig('{"runs":0}'), /runs must be a whole number/);
   assert.throws(() => parseConfig('{"kind":"e2e"}'), /kind must be unit or integration/);
+  assert.throws(() => parseConfig('{"challenge":"yes"}'), /challenge must be true or false/);
+  assert.equal(parseConfig('{"challenge":false}').challenge, false);
   assert.throws(() => parseConfig('{"languages":{"cobol":{}}}'), /unknown language "cobol"/);
   assert.throws(() => parseConfig('{"languages":{"go":{"test":"go test"}}}'), /languages\.go\.test must be a non-empty list/);
   assert.throws(() => parseConfig('{"languages":5}'), /languages must be an object/);

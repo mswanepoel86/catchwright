@@ -1,19 +1,24 @@
-// The whole loop: prepare, let the agent write, verify; optionally a second
-// round aimed at whatever still survives.
-import { writeFileSync } from 'node:fs';
+// The whole loop: prepare, let the agent write, verify; optionally more rounds
+// aimed at whatever still survives, then a challenge round on the agent's
+// claims that what survives can't be caught.
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAgent, type AgentSpec } from './agents.js';
+import { claimFor, judge, worthChallenging, type ChallengeResult } from './challenge.js';
 import { tailLines } from './exec.js';
 import { diffText, snapshot } from './git.js';
 import { briefFor, nothingToDo, prepare, type Plan, type Settings } from './plan.js';
 import { toMarkdown, type Report } from './report.js';
 import { lost, newlyCaught } from './score.js';
+import type { Equivalent } from './types.js';
 import { verify, type Verdict } from './verify.js';
 
 export interface RunSettings extends Settings {
   agent: AgentSpec;
   rounds: number;
   prune: boolean;
+  /** After the rounds, hand the agent's "can't be caught" claims to a fresh agent to disprove. */
+  challenge: boolean;
 }
 
 export function writeReport(outDir: string, report: Report): string {
@@ -24,11 +29,38 @@ export function writeReport(outDir: string, report: Report): string {
 }
 
 /** The plan for the next round: today's result is the new baseline, and the kept tests now count as existing. */
-async function nextRound(s: RunSettings, plan: Plan, v: Verdict): Promise<Plan> {
+export async function nextRound(s: Settings, plan: Plan, v: Verdict, claims?: Equivalent[]): Promise<Plan> {
   const langs = plan.langs.map((l) => ({ ...l, before: v.langs.find((r) => r.lang === l.lang)?.after ?? l.before }));
   const diff = await diffText(plan.root, plan.base, plan.head, langs.flatMap((l) => l.changed.map(([f]) => f)));
-  writeFileSync(plan.promptPath, briefFor({ ...s, root: plan.root }, langs, diff, plan.notesPath));
-  return { ...plan, langs, snapshot: [...(await snapshot(plan.root))] };
+  writeFileSync(plan.promptPath, briefFor({ ...s, root: plan.root }, langs, diff, plan.notesPath, claims));
+  const { claims: _old, ...rest } = plan;
+  return { ...rest, langs, snapshot: [...(await snapshot(plan.root))], ...(claims && claims.length > 0 ? { claims } : {}) };
+}
+
+/** Moves a round's files aside (plan-1.json, notes-1.json, ...) so the next round starts clean and the record stays. */
+export function archiveRound(outDir: string, round: number): void {
+  for (const name of ['plan.json', 'prompt.md', 'notes.json', 'report.md', 'report.json']) {
+    const from = join(outDir, name);
+    if (existsSync(from)) renameSync(from, join(outDir, name.replace('.', `-${round}.`)));
+  }
+}
+
+/** A challenge round: a fresh agent tries to catch what the last round said can't be caught. */
+async function challengeRound(s: RunSettings, plan: Plan, last: Verdict): Promise<{ verdict: Verdict; result: ChallengeResult; standing: Equivalent[]; ms: number } | undefined> {
+  const claims = last.notes.equivalent;
+  if (!worthChallenging(claims, last.langs.map((l) => l.after))) return undefined;
+  const next = await nextRound(s, plan, last, claims);
+  rmSync(next.notesPath, { force: true });
+  s.log(`challenge: a fresh ${s.agent.kind} agent is trying to catch what the last one said can't be caught (${claims.length} claim(s))`);
+  const r = await runAgent(s.agent, { root: next.root, promptPath: next.promptPath, dir: s.outDir });
+  if (r.code !== 0 || r.timedOut) s.log(`the challenge agent ${r.timedOut ? 'timed out' : `exited with ${r.code}`}; checking whatever it wrote:\n${tailLines(r, 10)}`);
+  const verdict = await verify(next, { outDir: s.outDir, prune: s.prune, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
+  const result = judge(claims, next.langs.map((l) => l.before), verdict.langs.map((l) => l.after));
+  // What the challenger still claims; if it said nothing, the first claims minus those proved wrong.
+  const upheld = next.langs.flatMap((l) => l.before.mutants).filter((m) => result.upheld.includes(m.id));
+  const again = verdict.notes.equivalent;
+  const standing = again.length > 0 ? again : claims.filter((c) => upheld.some((m) => claimFor(m, [c]) !== undefined));
+  return { verdict, result, standing, ms: r.ms };
 }
 
 /** Folds the rounds into one verdict measured from the first baseline. */
@@ -76,12 +108,20 @@ export async function run(s: RunSettings): Promise<{ report: Report; markdown: s
     if (v.kept.length === 0 || round === s.rounds) break;
     plan = await nextRound(s, plan, v);
   }
+  const last = verdicts[verdicts.length - 1];
+  const challenge = s.challenge && last ? await challengeRound(s, plan, last) : undefined;
+  if (challenge) {
+    agentMs += challenge.ms;
+    verdicts.push(challenge.verdict);
+  }
   const verdict = verdicts.length > 0 ? combine(first, verdicts) : await verify(first, { outDir: s.outDir, prune: false, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
+  if (challenge) verdict.notes.equivalent = challenge.standing;
   const report: Report = {
     plan: { base: first.base, ...(first.head ? { head: first.head } : {}), sha: first.sha, runs: first.runs, skipped: first.skipped },
     verdict,
     ...(verdicts.length > 0 ? { agent: { kind: s.agent.kind, ms: agentMs, exit } } : {}),
     rounds: Math.max(verdicts.length, 1),
+    ...(challenge ? { challenge: challenge.result } : {}),
   };
   return { report, markdown: writeReport(s.outDir, report) };
 }

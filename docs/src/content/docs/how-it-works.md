@@ -32,6 +32,21 @@ description: The pipeline, and why the agent is checked rather than trusted.
 
 With `--rounds 2`, a second round briefs the agent on whatever still survives.
 
+## Challenging "can't be caught"
+
+When mutants survive, the agent often says some of them can't be caught by any
+test. That is a claim, and it is often wrong. So after the rounds, Catchwright
+hands the surviving mutants and the agent's claims to a fresh agent whose job is
+to prove the claims wrong. Its tests go through the same checks. The report then
+says how many claims were wrong (the mutant is now caught) and how many stand
+(two agents now say it can't be caught, still to be read by you).
+
+`catchwright run` does this by default when there are claims and survivors; turn
+it off with `--no-challenge` or `"challenge": false`. With `prepare` and
+`verify`, run `catchwright challenge --out DIR` after `verify` to write the
+challenge brief, give it to your agent, and run `verify` again. The earlier
+round's files are kept beside it as `plan-1.json`, `report-1.md` and so on.
+
 ## Why mutation testing decides
 
 Coverage says a line ran; it doesn't say a test would notice if the line were
