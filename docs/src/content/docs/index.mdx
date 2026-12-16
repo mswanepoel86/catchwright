@@ -1,0 +1,41 @@
+---
+title: Catchwright
+description: An agent writes unit tests for your change, and mutation testing decides which ones you keep.
+template: splash
+hero:
+  tagline: Tests you can trust from an AI agent, proven by mutation testing, in five languages.
+  actions:
+    - text: Start with Catchwright
+      link: overview/
+      icon: right-arrow
+    - text: See the proof
+      link: proof/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+```
+$ npx catchwright run --base main
+1 new test file(s) catch 3 of the 3 mutant(s) the existing tests missed.
+```
+
+<CardGrid>
+  <Card title="Kept only if it catches a bug" icon="approve-check">
+    Catchwright plants small bugs on the lines your branch changed. A test the agent writes is kept
+    only if it catches one your existing tests missed, passes 10 runs out of 10 and leaves the
+    suite green.
+  </Card>
+  <Card title="Measured on real pull requests" icon="random">
+    On 28 merged pull requests, its kept tests caught 398 of 440 planted bugs, against 363 for the
+    authors' own tests. See [the proof](proof/).
+  </Card>
+  <Card title="Five languages, any agent" icon="seti:config">
+    TypeScript, Python, Java, Go and Rust, with Claude Code, GitHub Copilot CLI or your own command.
+    See [languages](languages/).
+  </Card>
+  <Card title="Nothing leaves your machine" icon="seti:lock">
+    The agent runs on your own subscription or key, in your machine or CI. No service, no account,
+    no upload.
+  </Card>
+</CardGrid>

@@ -1,3 +1,13 @@
 dist/
 node_modules/
 .catchwright/runs/
+docs/dist/
+docs/.astro/
+
+# Credentials never belong in the repo
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.npmrc

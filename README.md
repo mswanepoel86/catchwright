@@ -25,7 +25,8 @@ Java with Maven (PIT), Go (Gremlins) and Rust (cargo-mutants).
 
 On 28 real merged pull requests, the agent's kept tests caught 398 of 440
 planted bugs against 363 for the authors' own tests, and did at least as well
-as the authors on every one. See the docs for the method and limits.
+as the authors on every one. See [the docs](https://mswanepoel86.github.io/catchwright/proof/)
+for the method and limits.
 
 The agent runs with your own subscription or key, in your own machine or CI.
 Catchwright sends nothing anywhere.

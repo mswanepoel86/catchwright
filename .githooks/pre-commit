@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+# Blocks a commit that adds a credential. Enabled by `npm install` (see "prepare"
+# in package.json), or by hand: git config core.hooksPath .githooks
+# Uses gitleaks when it is installed, and a pattern check otherwise.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact --no-banner --exit-code 1 || {
+    echo "pre-commit: gitleaks found a credential in the staged changes. Remove it before committing." >&2
+    exit 1
+  }
+else
+  pattern='(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|AKIA[0-9A-Z]{16}|xox[abp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+  if git diff --cached -U0 --no-color | grep '^+' | grep -Eq "$pattern"; then
+    echo "pre-commit: the staged changes look like they contain a credential. Remove it before committing." >&2
+    echo "pre-commit: install gitleaks for a full check: https://github.com/gitleaks/gitleaks" >&2
+    exit 1
+  fi
+fi
+case "$(git diff --cached --name-only)" in
+  *.env|*.env.*|*/.env|*.pem|*.p12|*.key|*/.npmrc|.npmrc)
+    echo "pre-commit: refusing to commit a credentials file (.env, .pem, .key, .npmrc)." >&2
+    exit 1 ;;
+esac
+node scripts/check-workflows.mjs >/dev/null || { node scripts/check-workflows.mjs; exit 1; }

@@ -16,10 +16,11 @@
   ],
   "scripts": {
     "build": "tsc -p .",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-workflows.mjs",
     "test": "tsc -p . && node --test --experimental-test-coverage --test-coverage-include=\"dist/src/**\" --test-coverage-lines=85 --test-coverage-branches=75 --test-coverage-functions=85 \"dist/test/**/*.test.js\"",
     "check": "npm run lint && npm test",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "keywords": [
     "testing",
@@ -45,5 +46,10 @@
     "eslint": "^10.17.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mswanepoel86/catchwright.git"
+  },
+  "homepage": "https://mswanepoel86.github.io/catchwright/"
 }
