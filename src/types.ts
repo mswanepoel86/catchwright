@@ -1,6 +1,9 @@
 // Shared shapes. Every module talks in these, so adapters, the harness and the
 // report agree on what a change, a test run and a mutant are.
 
+/** What kind of tests the agent writes: unit tests, or integration tests through a real boundary. */
+export type Kind = 'unit' | 'integration';
+
 export type Lang = 'typescript' | 'python' | 'java' | 'go' | 'rust';
 
 /** Lines added or changed in each source file, 1-based, in the head version. */

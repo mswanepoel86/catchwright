@@ -153,10 +153,79 @@ On the zip_eq change the agent also flagged a possible bug: running
 it panics. It's unconfirmed, it hasn't been reported to the project, and the
 agent left it out of the tests rather than lock either behaviour in.
 
+## Integration tests
+
+The same test, with tests that cross a real boundary: a SQLite database, an
+HTTP server on the loopback address, or files on disk. Each change below was
+merged with integration tests, which were taken out. Catchwright ran with
+`--kind integration`, and mutants on the changed lines were the judge, as above.
+
+The bar, agreed before the run: on 10 changes, the agent's tests catch at least
+as many mutants as the authors' on 8 or more, catch more in total, and catch
+extra on at least 2. Every kept file must pass 10 of 10 runs and the suite, and
+must be an integration test.
+
+| Language | Change | Boundary | Before | Authors | Agent |
+|---|---|---|---|---|---|
+| Python | sqlite-utils `553b23a`, FTS5 rank | SQLite | 2/18 | 3/18 | **17/18** |
+| Python | sqlite-utils `cfcf5d7`, null counts | SQLite | 29/58 | 42/58 | **53/58** |
+| Go | chi `9f8adb1`, ReadFrom status | HTTP server | 0/3 | 3/3 | 3/3 |
+| TypeScript | unstorage `5ab2f71`, server base keys | HTTP server | 8/16 | 15/16 | **16/16** |
+| TypeScript | unstorage `d72c1e5`, atomic writes | files | 18/49 | **45/49** | 44/49 |
+| TypeScript | unstorage `b530a65`, ignore patterns | files | 5/7 | 6/7 | **7/7** |
+| Java | jsoup `3c8350e2`, credentials on redirect | HTTP server | 6/14 | 12/14 | **14/14** |
+| Java | jsoup `4e381147`, redirect method | HTTP server | 12/26 | 22/26 | **26/26** |
+| Rust | tempfile `2632fb9`, relative paths | files | 0/5 | 5/5 | 5/5 |
+| Rust | tempfile `56c5934`, spooled rollover | files | 2/3 | 2/3 | **3/3** |
+
+"Before" is what the project's other tests already caught. The bar was met: the
+agent matched or beat the authors on 9 of 10, beat them on 7, and caught 188 of
+219 mutants to the authors' 155. Every kept file passed 10 of 10 runs and the
+suite.
+
+One more, larger change was scored before the round and run after it: jsoup
+`8ca4902f`, size limits on a streamed response body, across 5 files and 134
+mutants. The existing tests caught 38 and the authors' 62; the agent's caught
+98. Its HTTP test file alone catches 99 (the run's one-mutant difference is a
+flaky existing test); it reaches the test server by adding a route to it at
+run time, which a reviewer may prefer done another way. Counting it, the agent
+matched or beat the authors on 10 of 11 and caught 286 of 353 mutants to their
+217.
+
+What it found in Catchwright, all fixed:
+
+- Go: on a change inside a subpackage, Gremlins names files relative to the
+  package, so no mutant matched a changed line and the run reported nothing to
+  do. Paths now come from the mutant's id.
+- Java: PIT only ran tests in the changed class's package, so the authors'
+  integration tests, which live elsewhere, scored 0. Every test in the module
+  now counts.
+- Java: the brief still told the agent to put tests in the changed class's
+  package. It now says integration tests go where the project keeps its own.
+
+What to keep in mind:
+
+- Two kept files are partly unit tests. On the first sqlite-utils change the
+  agent faked SQLite's version to reach an old-version branch and checked the
+  generated SQL text. On the first jsoup change, written under the old brief,
+  some mutants were caught by calling a package-private method directly.
+- On `d72c1e5` the one-mutant gap is on code that runs when the module loads.
+  Of the mutants that can be measured, both left three alive, but not the same
+  three.
+- Eight more changes were looked at and left out. On six, the existing tests
+  already caught every mutant, so there was nothing to write. On two (chi
+  `26b9ddf`, jsoup `9d2241ff`) the authors had edited existing tests, so the
+  suite failed before the change was complete, and one tempfile change failed
+  its own suite.
+- Integration tests are slower and need more set-up: the TypeScript project
+  needed a `suite` override in `.catchwright.json` to skip tests that call the
+  internet.
+
 ## Limits of the evidence
 
-- Everything on this page is unit tests. Integration tests, which cross a
-  database, HTTP or the file system, haven't been measured yet.
+- The integration round is 10 changes in 6 projects. It shows the method holds
+  across a real boundary; it doesn't show how it does on a large service with
+  containers and slow start-up.
 
 - 28 pull requests is a strong signal, not a benchmark. The projects are popular
   and well tested, which may flatter or hurt the agent.

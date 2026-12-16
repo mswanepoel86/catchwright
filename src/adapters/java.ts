@@ -281,19 +281,22 @@ export function describeSource(file: string, text: string): JavaSource {
   return { file, pkg, types: topLevelTypes(text, file), sourceRoot };
 }
 
-/** Classes to mutate (each type and its nested classes) and tests to run (the packages' tests, subpackages included). */
+/**
+ * Classes to mutate (each type and its nested classes) and tests to run: every test in
+ * the module. Integration tests usually live in another package (org.acme.integration)
+ * and reach the changed class through the public API, so the package alone misses them.
+ * PIT's per-test coverage still runs only the tests that reach each mutant.
+ */
 export function pitTargets(sources: JavaSource[]): { classes: string[]; tests: string[] } {
   const classes = new Set<string>();
-  const tests = new Set<string>();
   for (const s of sources) {
     const prefix = s.pkg ? `${s.pkg}.` : '';
     for (const t of s.types) {
       classes.add(`${prefix}${t}`);
       classes.add(`${prefix}${t}$*`);
     }
-    tests.add(s.pkg ? `${s.pkg}.*` : '*');
   }
-  return { classes: [...classes].sort(), tests: [...tests].sort() };
+  return { classes: [...classes].sort(), tests: sources.length > 0 ? ['*'] : [] };
 }
 
 /** Lines for the line filter plugin: `pkg/path/File.java:line`, PIT's own way of naming a place. */
@@ -602,8 +605,9 @@ function javaTestGuide(root: string, sources: string[]): string {
   const select = mods.includes('.') ? '' : ` -pl ${mods.join(',')} -am`;
   return [
     'Java project built with Maven. Add new test files only; never change existing files.',
-    'Put each test class in the same package as the class it tests, under the module\'s src/test/java,',
-    'so it can reach package-private members and the mutation run (which uses the tests in that package and its subpackages) picks it up.',
+    'Put each unit test class in the same package as the class it tests, under the module\'s src/test/java,',
+    'so it can reach package-private members. Integration tests can go where the project keeps its own (often an integration package);',
+    'the mutation run uses every test in the module, so either place counts.',
     'The class name must end in Test (surefire\'s default includes), and should not end in IT.',
     ...sources.map((s) => guideFor(root, s)),
     style.length > 0 ? `Existing tests use: ${style.join('; ')}. Write new tests the same way.` : 'No existing tests found; use JUnit 5 if it is on the test classpath, else JUnit 4.',

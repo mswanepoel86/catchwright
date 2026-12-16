@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AT_LOAD, buildPrompt, survivorLines, unbuiltNote } from '../src/prompt.js';
+import { AT_LOAD, buildPrompt, INTEGRATION_GUIDE, survivorLines, unbuiltNote } from '../src/prompt.js';
 import type { Mutant } from '../src/types.js';
 
 const m = (line: number, extra: Partial<Mutant> = {}): Mutant => ({ id: `a.ts:${line}`, file: 'a.ts', line, mutator: 'ConditionalExpression', status: 'survived', ...extra });
@@ -39,4 +39,17 @@ test('the brief fences untrusted text so it cannot close the fence, and clips lo
 test('unbuiltNote tells the agent that mutants which never built need no test', () => {
   assert.equal(unbuiltNote(0), '');
   assert.match(unbuiltNote(1), /1 more couldn't be built or run.*need no test/);
+});
+
+test('an integration brief asks for real boundaries and allows only loopback network', () => {
+  const base = { diff: 'd', survivors: [m(1)], caught: 1, guides: [], standards: 'S', notesPath: 'n', runs: 1 };
+  const unit = buildPrompt(base);
+  assert.match(unit, /^# Write tests that catch/);
+  assert.match(unit, /don't use the network\./);
+  assert.ok(!unit.includes(INTEGRATION_GUIDE));
+  const integ = buildPrompt({ ...base, kind: 'integration' });
+  assert.match(integ, /^# Write integration tests that catch/);
+  assert.match(integ, /Use the network only on this\n {2}machine's loopback address/);
+  assert.ok(integ.includes(`${INTEGRATION_GUIDE}\n\n## The standard`));
+  assert.match(INTEGRATION_GUIDE, /Don't mock or stub that boundary/);
 });

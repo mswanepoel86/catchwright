@@ -9,7 +9,7 @@ import { changedLines, diffText, headSha, snapshot } from './git.js';
 import { buildPrompt } from './prompt.js';
 import { score, scoreText } from './score.js';
 import { loadStandards, renderStandards } from './standards.js';
-import type { Adapter, AdapterContext, ChangedLines, Cmd, Lang, MutationRun } from './types.js';
+import type { Adapter, AdapterContext, ChangedLines, Cmd, Kind, Lang, MutationRun } from './types.js';
 
 export type Overrides = Partial<Record<Lang, { test?: string[]; suite?: string[]; mutate?: string[] }>>;
 
@@ -20,6 +20,8 @@ export interface Settings {
   issue?: string;
   /** Repeated runs per kept test file. */
   runs: number;
+  /** Unit tests (the default) or integration tests through a real boundary. */
+  kind?: Kind;
   /** Hard limit for one test or mutation tool run. */
   timeoutMs: number;
   overrides: Overrides;
@@ -122,6 +124,7 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
     standards: renderStandards(loadStandards(s.root)),
     notesPath,
     runs: s.runs,
+    kind: s.kind ?? 'unit',
   });
 }
 

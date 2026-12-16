@@ -16,6 +16,7 @@ import {
   mapStatus,
   moduleDirOf,
   newTestName,
+  modulePath,
   parseReport,
   pkgArg,
   runFilter,
@@ -333,4 +334,13 @@ test('tools checks go and the overriding mutation program', async () => {
   );
   assert.equal(checks[1]?.present, true);
   assert.match(checks[1]?.install ?? '', /go install github\.com\/go-gremlins\/gremlins\/cmd\/gremlins@latest/);
+});
+
+test('a mutant in a subpackage keeps its module-relative path when Gremlins shortens the file name', () => {
+  assert.equal(modulePath('middleware/compress.go:NewCompressor:CONDITIONALS_NEGATION#1', 'compress.go'), 'middleware/compress.go');
+  assert.equal(modulePath('a.go:f:ARITHMETIC_BASE#1', 'a.go'), 'a.go');
+  assert.equal(modulePath('other.go:f:X#1', 'a.go'), 'a.go');
+  assert.equal(modulePath(undefined, 'a.go'), 'a.go');
+  const found = parseReport({ files: [{ file_name: 'compress.go', mutations: [{ id: 'middleware/compress.go:F:CONDITIONALS_NEGATION#1', type: 'CONDITIONALS_NEGATION', status: 'RUNNABLE', line: 81, column: 4 }] }] }, '');
+  assert.equal(found[0]?.file, 'middleware/compress.go');
 });

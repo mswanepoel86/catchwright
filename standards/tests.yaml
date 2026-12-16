@@ -159,13 +159,22 @@ clauses:
     title: No clock, network, randomness or order dependence
     statement: >-
       Tests use fixed inputs, injected or frozen time, seeded randomness, and
-      no network. They don't depend on running before or after another test.
+      nothing beyond this machine. An integration test may use a server it
+      starts on the loopback address, a temporary database or temporary files,
+      and cleans them up. Tests don't depend on running before or after another
+      test.
     why: These are the usual causes of flaky tests.
     check: The CW-STABLE repeated runs catch most of what slips through.
     examples:
       - situation: A test sleeps 50 ms waiting for a timer.
         expect: fail
         reason: Use the framework's fake timers instead.
+      - situation: An integration test starts the app's HTTP server on 127.0.0.1 port 0 and closes it afterwards.
+        expect: pass
+        reason: The server is on this machine and goes away with the test.
+      - situation: A test calls a public web API.
+        expect: fail
+        reason: The result depends on another machine and on the network.
 
   - id: CW-HOUSE-STYLE
     level: advisory

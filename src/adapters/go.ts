@@ -168,8 +168,21 @@ export interface Found extends GremlinsMutation {
 export function parseReport(report: unknown, modDir: string): Found[] {
   const files = (report as GremlinsReport | undefined)?.files ?? [];
   return files.flatMap((f) =>
-    (f.mutations ?? []).map((m) => ({ ...m, file: modDir === '' ? f.file_name : `${modDir}/${f.file_name}` })),
+    (f.mutations ?? []).map((m) => {
+      const file = modulePath(m.id, f.file_name);
+      return { ...m, file: modDir === '' ? file : `${modDir}/${file}` };
+    }),
   );
+}
+
+/**
+ * Gremlins names a file relative to the packages it was given (just "compress.go"
+ * when it ran on ./middleware alone), but each mutation's id starts with the
+ * module-relative path ("middleware/compress.go:..."). Prefer that.
+ */
+export function modulePath(id: string | undefined, fileName: string): string {
+  const fromId = id?.slice(0, id.indexOf(':'));
+  return fromId && (fromId === fileName || fromId.endsWith(`/${fileName}`)) ? fromId : fileName;
 }
 
 const STATUS: Record<string, MutantStatus> = {

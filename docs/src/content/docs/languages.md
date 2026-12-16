@@ -41,15 +41,19 @@ requests per language, it found the same mutants with the same verdicts.
 - A small PIT plugin restricts mutation to the changed lines. PIT runs its
   `STRONGER` mutator group, which also plants "this condition always passes":
   the default group misses a fix's guard being undone.
-- Limits: Gradle and TestNG aren't supported in 0.1. PIT tests a class with
-  the tests in its package and subpackages, so new tests belong there. Builds
-  whose full suite needs packaged jars need a `suite` override.
+- PIT runs every test in the module, using its per-test coverage to pick the
+  tests that reach each mutant, so integration tests in another package
+  (`org.acme.integration`) count.
+- Limits: Gradle and TestNG aren't supported in 0.1. Builds whose full suite
+  needs packaged jars need a `suite` override.
 
 ## Go (Gremlins)
 
 - Modules at the root, nested modules and `go.work` workspaces.
 - Coverage is collected with `go test -coverprofile`, then only mutants on
   changed lines run.
+- Changes in subpackages (`middleware/compress.go`) are matched by their
+  module path, which Gremlins only gives in each mutant's id.
 - Limits: build tags go through `GOFLAGS`. A package whose only tests live in
   another package shows its mutants as not covered.
 

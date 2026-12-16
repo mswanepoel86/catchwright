@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ADAPTERS, route } from './adapters/index.js';
 import type { AgentKind } from './agents.js';
+import type { Kind } from './types.js';
 import { loadConfig, type Config } from './config.js';
 import { changedLines } from './git.js';
 import { contextFor, nothingToDo, prepare, readPlan, type Settings } from './plan.js';
@@ -27,6 +28,7 @@ Options:
   --agent NAME      claude | copilot | command (default claude)
   --model NAME      model for the agent CLI
   --runs N          repeated runs per kept test file (default 10)
+  --kind KIND       unit | integration: the kind of test to write (default unit)
   --rounds N        agent rounds, each aimed at what still survives (default 1)
   --prune           drop kept files that add nothing the others don't catch
   --out DIR         run directory (default .catchwright/runs/<time>)
@@ -42,6 +44,7 @@ const OPTIONS = {
   agent: { type: 'string' },
   model: { type: 'string' },
   runs: { type: 'string' },
+  kind: { type: 'string' },
   rounds: { type: 'string' },
   prune: { type: 'boolean' },
   out: { type: 'string' },
@@ -79,11 +82,18 @@ export function settings(v: Values, cfg: Config, root: string, log: (m: string) 
     ...(v.head ? { head: v.head } : {}),
     ...(v.issue ? { issue: readFileSync(resolve(v.issue), 'utf8') } : {}),
     runs: count(v.runs, cfg.runs, 'runs'),
+    kind: kindOf(v.kind, cfg.kind),
     timeoutMs: cfg.timeoutMinutes * 60_000,
     overrides: cfg.languages,
     outDir: resolve(v.out ?? join(root, '.catchwright', 'runs', stamp())),
     log,
   };
+}
+
+function kindOf(v: string | undefined, fallback: Kind): Kind {
+  const k = v ?? fallback;
+  if (k !== 'unit' && k !== 'integration') throw new UsageError('--kind must be unit or integration');
+  return k;
 }
 
 function agentKind(v: string | undefined, cfg: Config): AgentKind {

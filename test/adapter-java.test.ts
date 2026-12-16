@@ -120,12 +120,13 @@ test('describeSource finds the source root from the package', () => {
   assert.equal(describeSource('odd/place/Calc.java', 'package com.acme;').sourceRoot, 'odd/place');
 });
 
-test('pitTargets mutates each type and its nested classes, tests the package', () => {
+test('pitTargets mutates each type and its nested classes, and runs every test in the module', () => {
   const sources = [describeSource('src/main/java/com/acme/Calc.java', 'package com.acme;\nclass Calc {}\n'), describeSource('Main.java', 'class Main {}')];
   assert.deepEqual(pitTargets(sources), {
     classes: ['Main', 'Main$*', 'com.acme.Calc', 'com.acme.Calc$*'],
-    tests: ['*', 'com.acme.*'],
+    tests: ['*'],
   });
+  assert.deepEqual(pitTargets([]), { classes: [], tests: [] });
   const changed: ChangedLines = new Map([
     ['src/main/java/com/acme/Calc.java', [3, 4]],
     ['Main.java', [1]],

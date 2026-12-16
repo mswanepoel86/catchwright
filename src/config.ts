@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentKind } from './agents.js';
 import type { Overrides } from './plan.js';
-import type { Lang } from './types.js';
+import type { Kind, Lang } from './types.js';
 
 export interface Config {
   base: string;
@@ -12,6 +12,8 @@ export interface Config {
   /** For agent "command". */
   command?: string[];
   runs: number;
+  /** Unit tests or integration tests through a real boundary. */
+  kind: Kind;
   rounds: number;
   prune: boolean;
   timeoutMinutes: number;
@@ -23,6 +25,7 @@ export const DEFAULTS: Config = {
   base: 'origin/main',
   agent: 'claude',
   runs: 10,
+  kind: 'unit',
   rounds: 1,
   prune: false,
   timeoutMinutes: 30,
@@ -67,12 +70,15 @@ export function parseConfig(text: string): Config {
   const agent = o['agent'] ?? DEFAULTS.agent;
   if (!AGENTS.includes(agent as AgentKind)) throw new Error(`.catchwright.json: agent must be one of ${AGENTS.join(', ')}`);
   const command = argv(o['command'], 'command');
+  const kind = o['kind'] ?? DEFAULTS.kind;
+  if (kind !== 'unit' && kind !== 'integration') throw new Error('.catchwright.json: kind must be unit or integration');
   return {
     base: typeof o['base'] === 'string' ? o['base'] : DEFAULTS.base,
     agent: agent as AgentKind,
     ...(typeof o['model'] === 'string' ? { model: o['model'] } : {}),
     ...(command ? { command } : {}),
     runs: positive(o['runs'], 'runs', DEFAULTS.runs),
+    kind,
     rounds: positive(o['rounds'], 'rounds', DEFAULTS.rounds),
     prune: o['prune'] === true,
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),

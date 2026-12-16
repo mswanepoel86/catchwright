@@ -11,6 +11,7 @@ Everything has a default; `.catchwright.json` at the project root is optional.
   "agent": "copilot",
   "model": "gpt-5",
   "runs": 10,
+  "kind": "unit",
   "rounds": 1,
   "prune": false,
   "timeoutMinutes": 30,
@@ -29,6 +30,7 @@ Everything has a default; `.catchwright.json` at the project root is optional.
 | `model` | passed to the agent CLI | the CLI's own |
 | `command` | for `command`: argv with `{prompt}`, `{root}`, `{dir}` | |
 | `runs` | runs per new test file | 10 |
+| `kind` | `unit`, or `integration` for tests through a real database, HTTP server, files or process | `unit` |
 | `rounds` | agent rounds, each aimed at what still survives | 1 |
 | `prune` | drop files that catch nothing the others don't | false |
 | `timeoutMinutes` | limit for one test or mutation run | 30 |
@@ -71,5 +73,16 @@ catchwright doctor   which languages and tools are ready
 ```
 
 Options: `--base`, `--head`, `--issue FILE`, `--agent`, `--model`, `--runs`,
-`--rounds`, `--prune`, `--out DIR`, `--root DIR`. Exit code 0 when the run
+`--kind unit|integration`, `--rounds`, `--prune`, `--out DIR`, `--root DIR`. Exit code 0 when the run
 finished (whatever it kept), 1 on an error, 2 on bad usage.
+
+## Integration tests
+
+With `--kind integration` (or `"kind": "integration"`), the brief asks for tests
+that go through the real boundary the change crosses: the database engine the
+project tests against, an HTTP server the test starts on the loopback address,
+real files in a temporary directory, or a real child process. It asks the agent
+to use the project's own harness when there is one (a test server, a database
+fixture), to reach nothing beyond the machine, and to clean up. Everything else
+works the same way: the same gates, and the same mutation check on the changed
+lines decides what is kept.

@@ -20,6 +20,7 @@ test('help and usage errors', async () => {
   await assert.rejects(main(['score', '--runs', '0'], () => undefined), /--runs must be a whole number/);
   await assert.rejects(main(['run', '--agent', 'gpt', '--root', mkdtempSync(join(tmpdir(), 'cw-cli-'))], () => undefined), /--agent must be/);
   await assert.rejects(main(['verify'], () => undefined), /verify needs --out/);
+  await assert.rejects(main(['score', '--kind', 'e2e', '--root', mkdtempSync(join(tmpdir(), 'cw-cli-'))], () => undefined), /--kind must be unit or integration/);
   assert.equal(stamp(new Date('2026-12-14T10:11:12.345Z')), '2026-12-14T10-11-12-345Z');
 });
 

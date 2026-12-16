@@ -17,6 +17,8 @@ test('an absent config gives the defaults; a present one is read and checked', (
   assert.equal(c.runs, 5);
   assert.equal(c.rounds, 2);
   assert.equal(c.prune, true);
+  assert.equal(c.kind, 'unit');
+  assert.equal(parseConfig('{"kind":"integration"}').kind, 'integration');
   assert.deepEqual(c.languages, { python: { test: ['tox', '-e', 'py'], suite: ['tox'] } });
   assert.deepEqual(parseConfig('{"agent":"command","command":["a","{prompt}"]}').command, ['a', '{prompt}']);
 });
@@ -24,6 +26,7 @@ test('an absent config gives the defaults; a present one is read and checked', (
 test('bad settings fail with a message that says what to fix', () => {
   assert.throws(() => parseConfig('{"agent":"gpt"}'), /agent must be one of claude, copilot, command/);
   assert.throws(() => parseConfig('{"runs":0}'), /runs must be a whole number/);
+  assert.throws(() => parseConfig('{"kind":"e2e"}'), /kind must be unit or integration/);
   assert.throws(() => parseConfig('{"languages":{"cobol":{}}}'), /unknown language "cobol"/);
   assert.throws(() => parseConfig('{"languages":{"go":{"test":"go test"}}}'), /languages\.go\.test must be a non-empty list/);
   assert.throws(() => parseConfig('{"languages":5}'), /languages must be an object/);
