@@ -7,7 +7,7 @@ import { ADAPTERS, route } from './adapters/index.js';
 import { tailLines, exec } from './exec.js';
 import { changedLines, diffText, headSha, snapshot } from './git.js';
 import { buildPrompt } from './prompt.js';
-import { score } from './score.js';
+import { score, scoreText } from './score.js';
 import { loadStandards, renderStandards } from './standards.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, Lang, MutationRun } from './types.js';
 
@@ -98,7 +98,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
     s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
     const before = await adapter.mutate(ctx, changed);
     const sc = score(before.mutants);
-    s.log(`${adapter.lang}: existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants (${before.ms} ms)`);
+    s.log(`${adapter.lang}: existing tests catch ${scoreText(sc)} (${before.ms} ms)`);
     langs.push({ lang: adapter.lang, changed: [...changed], before });
   }
   return langs;
@@ -107,6 +107,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
 export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath: string): string {
   const survivors = langs.flatMap((l) => l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage'));
   const caught = langs.reduce((n, l) => n + score(l.before.mutants).caught, 0);
+  const unbuilt = langs.reduce((n, l) => n + score(l.before.mutants).errors, 0);
   const guides = langs.map((l) => {
     const a = (s.adapters ?? ADAPTERS).find((x) => x.lang === l.lang);
     return a ? `### ${l.lang}\n${a.testGuide(s.root, l.changed.map(([f]) => f))}` : '';
@@ -116,6 +117,7 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
     diff,
     survivors,
     caught,
+    unbuilt,
     guides,
     standards: renderStandards(loadStandards(s.root)),
     notesPath,

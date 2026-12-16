@@ -26,20 +26,29 @@ export interface TestTarget {
 export interface Manifest {
   /** `[package] name`; absent for a virtual workspace root. */
   name?: string;
+  /** `[package] version` when written out. */
+  version?: string;
+  /** `version.workspace = true`: the version is the workspace root's. */
+  versionFromWorkspace?: boolean;
+  /** `[workspace.package] version`, on a workspace root. */
+  workspaceVersion?: string;
   libName?: string;
   libPath?: string;
   autotests: boolean;
   workspace: boolean;
   tests: TestTarget[];
   devDeps: string[];
+  /** Dev-dependencies declared under `[target.<spec>.dev-dependencies]`: name -> spec. Only usable where the spec holds. */
+  targetDevDeps: Record<string, string>;
 }
 
 const HEADER = /^\[\[?\s*([^\]]+?)\s*\]\]?$/;
 const KEY = /^("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+)\s*=\s*(.*)$/;
 const DEV_DEPS = /(?:^|\.)dev[-_]dependencies(?:\.("[^"]*"|'[^']*'|[^.]+))?$/;
+const TARGET = /^target\.("[^"]*"|'[^']*'|[^.]+)\./;
 
 export function parseManifest(text: string): Manifest {
-  const m: Manifest = { autotests: true, workspace: false, tests: [], devDeps: [] };
+  const m: Manifest = { autotests: true, workspace: false, tests: [], devDeps: [], targetDevDeps: {} };
   const tests: Array<Partial<TestTarget>> = [];
   let table = '';
   for (const line of manifestLines(text)) {
@@ -49,24 +58,40 @@ export function parseManifest(text: string): Manifest {
       if (line.startsWith('[[') && table === 'test') tests.push({});
       if (table === 'workspace' || table.startsWith('workspace.')) m.workspace = true;
       const dep = DEV_DEPS.exec(table)?.[1];
-      if (dep) m.devDeps.push(unquote(dep));
+      if (dep) addDevDep(m, table, unquote(dep));
       continue;
     }
     const kv = KEY.exec(line);
     if (kv) applyKey(m, table, tests[tests.length - 1], unquote(kv[1] ?? ''), kv[2] ?? '');
   }
   m.tests = tests.flatMap((t) => normalizeTarget(t));
+  m.targetDevDeps = Object.fromEntries(Object.entries(m.targetDevDeps).filter(([, spec]) => spec !== ''));
   return m;
 }
 
 function applyKey(m: Manifest, table: string, test: Partial<TestTarget> | undefined, key: string, raw: string): void {
   const str = stringValue(raw);
-  if (table === 'package' && key === 'name' && str) m.name = str;
-  else if (table === 'package' && key === 'autotests') m.autotests = !raw.startsWith('false');
+  if (table === 'package') applyPackageKey(m, key, raw, str);
+  else if (table === 'workspace.package' && key === 'version' && str) m.workspaceVersion = str;
   else if (table === 'lib' && key === 'name' && str) m.libName = str;
   else if (table === 'lib' && key === 'path' && str) m.libPath = str;
   else if (table === 'test' && test && (key === 'name' || key === 'path') && str) test[key] = str;
-  else if (/(?:^|\.)dev[-_]dependencies$/.test(table)) m.devDeps.push(key.split('.')[0] ?? key);
+  else if (/(?:^|\.)dev[-_]dependencies$/.test(table)) addDevDep(m, table, key.split('.')[0] ?? key);
+}
+
+function applyPackageKey(m: Manifest, key: string, raw: string, str: string | undefined): void {
+  if (key === 'name' && str) m.name = str;
+  else if (key === 'version' && str) m.version = str;
+  else if (key === 'version.workspace' || (key === 'version' && /workspace\s*=\s*true/.test(raw))) m.versionFromWorkspace = true;
+  else if (key === 'autotests') m.autotests = !raw.startsWith('false');
+}
+
+/** A dev-dependency that is also declared for every target ('' while parsing) is not target-only. */
+function addDevDep(m: Manifest, table: string, name: string): void {
+  m.devDeps.push(name);
+  const target = TARGET.exec(table)?.[1];
+  if (!target) m.targetDevDeps[name] = '';
+  else if (m.targetDevDeps[name] !== '') m.targetDevDeps[name] = unquote(target);
 }
 
 function normalizeTarget(t: Partial<TestTarget>): TestTarget[] {
@@ -235,10 +260,21 @@ export function selectionArgs(root: string, files: string[]): string[] {
   for (const file of files) {
     const pkg = findPackage(root, file);
     if (!pkg?.manifest.name) continue;
-    add(pkgs, ['-p', pkg.manifest.name]);
+    add(pkgs, ['-p', pkgSpec(root, pkg)]);
     add(flags, targetFlags(root, pkg, inPkg(pkg, file)));
   }
   return [...pkgs, ...flags];
+}
+
+/**
+ * `name@version`, so `-p` stays unambiguous when the lock file also holds a registry copy of
+ * the same crate (itertools depends on an older itertools through criterion). Plain name when
+ * the version can't be read.
+ */
+export function pkgSpec(root: string, pkg: Pkg): string {
+  const m = pkg.manifest;
+  const version = m.version ?? (m.versionFromWorkspace ? loadPkg(root, '')?.manifest.workspaceVersion : undefined);
+  return version ? `${m.name ?? ''}@${version}` : (m.name ?? '');
 }
 
 function usesNextest(root: string): boolean {
@@ -525,8 +561,9 @@ export function synthDiff(changed: ChangedLines, read: (file: string) => string 
 export function mutantsArgs(diff: string, outDir: string, packages: string[], opts: { nextest: boolean; jobs: number }): string[] {
   const args = ['--in-diff', diff, '--output', outDir, '--no-shuffle', '--colors', 'never', '--jobs', String(opts.jobs)];
   for (const p of packages) args.push('--package', p);
-  // Doctests can't be the agent's tests and are often the slowest part of a suite.
-  return opts.nextest ? [...args, '--test-tool', 'nextest'] : [...args, '--', '--tests'];
+  // Doctests count: they are often the tests that already guard a change, and leaving them out
+  // would report bugs as missed that the project's own examples catch. nextest can't run them.
+  return opts.nextest ? [...args, '--test-tool', 'nextest'] : args;
 }
 
 interface LineCol {
@@ -534,7 +571,9 @@ interface LineCol {
   column: number;
 }
 
-interface RawMutant {
+export interface RawMutant {
+  /** cargo-mutants' own description, `file:line:col: replace - with + in Type::method`. */
+  name?: string;
   file: string;
   span: { start: LineCol; end: LineCol };
   replacement?: string;
@@ -575,16 +614,29 @@ export function parseOutcomes(o: Outcomes, changed: ChangedLines): Mutant[] {
     if (!m) continue;
     const { start, end } = m.span;
     const mutator = typeof m.genre === 'string' ? m.genre : Object.keys(m.genre ?? {})[0] ?? 'mutation';
-    const replacement = (m.replacement ?? '').replace(/\s*\n\s*/g, ' ');
+    const replacement = oneLine(m.replacement ?? '');
     let id = `${m.file}:${start.line}:${start.column}:${mutator}:${replacement}`;
     const n = (counts.get(id) ?? 0) + 1;
     counts.set(id, n);
     if (n > 1) id += `#${n}`;
     const lines = changed.get(m.file) ?? [];
     const line = lines.filter((l) => l >= start.line && l <= end.line).sort((a, b) => a - b)[0] ?? start.line;
-    out.push({ id, file: m.file, line, mutator, replacement, status: STATUS[x.summary] ?? 'error' });
+    out.push({ id, file: m.file, line, mutator, replacement: describe(m) ?? replacement, status: STATUS[x.summary] ?? 'error' });
   }
   return onChangedLines(out, changed);
+}
+
+function oneLine(s: string): string {
+  return s.replace(/\s*\n\s*/g, ' ');
+}
+
+/**
+ * What the mutant does, in cargo-mutants' words ("replace - with + in BytesMut::extend_from_within"):
+ * the bare replacement ("+", "Ok(0)") names neither what it replaced nor the function.
+ */
+export function describe(m: RawMutant): string | undefined {
+  const text = m.name?.replace(/^.*?:\d+:\d+:\s*/, '');
+  return text ? oneLine(text) : undefined;
 }
 
 /** Removes Cargo.lock / mutants.out if this run created them, so the tree ends as it began. */
@@ -655,7 +707,7 @@ function innerTimeout(ms: number): number {
 
 function testCommand(ctx: AdapterContext, files?: string[]): Cmd {
   healRegistrations(ctx.root);
-  // Doctests are left out of the full suite as in mutate: the agent can't add any.
+  // Doctests are left out of the suite check: new test files can't break them, and they are slow.
   const base = files ? testBase(ctx.root) : [...testBase(ctx.root), ...(usesNextest(ctx.root) ? [] : ['--tests'])];
   const select = files ? selectionArgs(ctx.root, files) : [];
   const regs = files ? registrationsForFiles(ctx.root, files) : registrationsForPackages(ctx.root, findPackages(ctx.root));
@@ -715,13 +767,17 @@ function packageGuide(root: string, pkg: Pkg, sources: string[]): string {
   const file = pkgPath(pkg, `tests/${slug}_tests.rs`);
   const frameworks = [...new Set(pkg.manifest.devDeps.flatMap((d) => (FRAMEWORKS[d] ? [FRAMEWORKS[d]] : [])))];
   const existing = existingTests(root, pkg);
+  const deps = [...new Set(pkg.manifest.devDeps)].map((d) => {
+    const target = pkg.manifest.targetDevDeps[d];
+    return target ? `${d} only where \`${target}\` holds` : d;
+  });
   const lines = [
     `Package \`${name}\` (${pkg.dir || 'repository root'}), changed: ${sources.join(', ')}.`,
     `- New file: \`${file}\` (one file per changed module; if the name is taken, add a suffix). ` +
       'Put it directly in tests/, not in a subdirectory, and do not `mod` it from another file.',
     `- Import the code under test with \`use ${crate}::...;\`. Only public items are reachable; test private logic through the public functions that use it.`,
     `- Usable crates: \`${crate}\`, its dependencies, and its [dev-dependencies]` +
-      (pkg.manifest.devDeps.length > 0 ? ` (${[...new Set(pkg.manifest.devDeps)].join(', ')}).` : '.') +
+      (deps.length > 0 ? ` (${deps.join(', ')}).` : '.') +
       ' Do not add dependencies.',
     frameworks.length > 0
       ? `- The project already uses: ${frameworks.join('; ')}. Otherwise plain \`#[test]\` functions with \`assert_eq!\`/\`assert!\`.`
@@ -778,6 +834,14 @@ async function tools(ctx: AdapterContext): Promise<ToolCheck[]> {
   return Promise.all(checks);
 }
 
+/** cargo's own refusals, raised before anything compiles: a bad -p spec, a missing target, a bad flag. */
+const CARGO_REFUSAL = /^error: (?:specification `[^`]*` is ambiguous|package ID specification `[^`]*` did not match|no test target named|unexpected argument|failed to parse manifest|could not find `Cargo\.toml`).*$/m;
+
+export function commandError(r: ExecResult): string | undefined {
+  if (r.code === 0 && !r.timedOut) return undefined;
+  return CARGO_REFUSAL.exec(`${r.stderr}\n${r.stdout}`)?.[0];
+}
+
 export const rustAdapter: Adapter = {
   lang: 'rust',
   mutationTool: TOOL,
@@ -788,4 +852,5 @@ export const rustAdapter: Adapter = {
   testCommand,
   mutate,
   tools,
+  commandError,
 };

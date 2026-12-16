@@ -12,6 +12,8 @@ export interface PromptInput {
   survivors: Mutant[];
   /** How many mutants the existing tests already catch. */
   caught: number;
+  /** Mutants the tool made but couldn't build or run: neither caught nor missed. */
+  unbuilt?: number;
   /** One guide per language in the change, from its adapter. */
   guides: string[];
   /** The rendered standard. */
@@ -45,6 +47,11 @@ export function survivorLines(survivors: Mutant[], caught = 1): string {
   return shown.join('\n');
 }
 
+/** Mutants that don't compile are neither caught nor missed; say so, so the agent doesn't hunt for them. */
+export function unbuiltNote(n: number): string {
+  return n > 0 ? `\n${n} more couldn't be built or run (often a replacement value the type can't take); they are left out and need no test.` : '';
+}
+
 /** Fence that can't be closed by the text inside it. */
 function fence(text: string): string {
   let ticks = '```';
@@ -62,7 +69,7 @@ You are adding tests to a code change before it merges. Your tests are kept only
 if they catch bugs on the changed lines that the project's existing tests miss.
 A mutation-testing tool decides that: it plants small bugs (flipped conditions,
 off-by-one, dropped calls) on the changed lines and checks which ones the tests
-notice. The existing tests catch ${p.caught} of them. The ones they miss are listed below.
+notice. The existing tests catch ${p.caught} of them. The ones they miss are listed below.${unbuiltNote(p.unbuilt ?? 0)}
 
 ## Rules
 

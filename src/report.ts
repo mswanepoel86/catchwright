@@ -13,6 +13,11 @@ const REASONS: Record<string, string> = {
   redundant: 'the other kept files already catch what it catches',
 };
 
+/** Cuts long text with an ellipsis, so a cut is never mistaken for the whole. */
+export function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
 export interface Report {
   plan: Pick<Plan, 'base' | 'head' | 'sha' | 'runs' | 'skipped'>;
   verdict: Verdict;
@@ -29,7 +34,7 @@ function row(l: Verdict['langs'][number]): string {
 function survivors(v: Verdict): string[] {
   const left = v.langs.flatMap((l) => l.after.mutants.filter(isMissed));
   if (left.length === 0) return [];
-  const lines = left.slice(0, 25).map((m) => `- \`${m.file}:${m.line}\` ${m.mutator}${m.replacement ? `: \`${m.replacement.trim().slice(0, 100).replaceAll('`', "'")}\`` : ''}`);
+  const lines = left.slice(0, 25).map((m) => `- \`${m.file}:${m.line}\` ${m.mutator}${m.replacement ? `: \`${clip(m.replacement.trim(), 160).replaceAll('`', "'")}\`` : ''}`);
   if (left.length > 25) lines.push(`- and ${left.length - 25} more`);
   return ['', '### Still not caught', '', 'Some may be equivalent mutants (no behaviour change); the rest are gaps worth a look.', '', ...lines];
 }

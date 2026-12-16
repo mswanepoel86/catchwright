@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { onChangedLines } from '../src/adapters/util.js';
 import { tailLines } from '../src/exec.js';
 import { nothingToDo, type Plan } from '../src/plan.js';
-import { failureDetail } from '../src/verify.js';
+import { scoreText } from '../src/score.js';
+import { commandRefused, failureDetail } from '../src/verify.js';
 import type { Mutant } from '../src/types.js';
 
 const m = (id: string, line: number, endLine?: number): Mutant => ({ id, file: 'a.ts', line, mutator: 'X', status: 'survived', ...(endLine ? { endLine } : {}) });
@@ -33,4 +34,16 @@ test('failureDetail puts the lines that name the file before the end of the log'
   assert.match(d, /^\[WARNING\] src\/FooTest\.java:\[38,5\] lint says no\n\.\.\.\n/);
   assert.match(d, /-Werror specified$/);
   assert.equal(failureDetail({ ...r, stdout: 'boom' }, 'src/FooTest.java'), 'boom');
+});
+
+test('scoreText names unbuildable mutants instead of reporting 0 of 0', () => {
+  assert.equal(scoreText({ caught: 3, missed: 2, errors: 0, total: 5, ratio: 0.6 }), '3 of 5 mutants');
+  assert.equal(scoreText({ caught: 0, missed: 0, errors: 51, total: 51, ratio: undefined }), "0 of 0 mutants; 51 more couldn't be built or run");
+});
+
+test('commandRefused says the tests were never judged and how to fix the command', () => {
+  const text = commandRefused('rust', 'tests/a.rs', ['cargo', 'test', '-p', 'x'], 'error: specification `x` is ambiguous');
+  assert.match(text, /^the test command for tests\/a.rs was refused before any test ran/);
+  assert.match(text, /command: cargo test -p x/);
+  assert.match(text, /languages\.rust\.test/);
 });

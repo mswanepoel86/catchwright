@@ -26,6 +26,12 @@ export function score(mutants: Mutant[]): Score {
   return { caught, missed, errors: mutants.length - judged, total: mutants.length, ratio: judged === 0 ? undefined : caught / judged };
 }
 
+/** "3 of 5 mutants", with the ones that couldn't be judged named, so "0 of 0" never hides 51 unbuildable ones. */
+export function scoreText(sc: Score): string {
+  const base = `${sc.caught} of ${sc.caught + sc.missed} mutants`;
+  return sc.errors > 0 ? `${base}; ${sc.errors} more couldn't be built or run` : base;
+}
+
 /** Ids missed in `before` and caught in `after`. */
 export function newlyCaught(before: MutationRun, after: MutationRun): string[] {
   const missed = new Set(before.mutants.filter(isMissed).map((m) => m.id));

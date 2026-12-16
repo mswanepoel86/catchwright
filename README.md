@@ -10,7 +10,8 @@ them, then keeps only the new test files that:
 1. only add files, never change your code or existing tests,
 2. pass 10 runs out of 10,
 3. leave your full suite green, and
-4. catch at least one bug your existing tests missed.
+4. together catch at least one bug your existing tests missed (with `--prune`,
+   each file must catch one the others don't).
 
 Everything else is reverted, with the reason in the report.
 

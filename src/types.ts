@@ -92,4 +92,10 @@ export interface Adapter {
   mutate(ctx: AdapterContext, changed: ChangedLines): Promise<MutationRun>;
   /** Tools this adapter needs on PATH. */
   tools(ctx: AdapterContext): Promise<ToolCheck[]>;
+  /**
+   * When a failed run never got as far as the tests (the build tool refused the command itself),
+   * the tool's own error line. Such a run says nothing about the tests, so verify stops instead
+   * of dropping them as failing.
+   */
+  commandError?(r: ExecResult): string | undefined;
 }

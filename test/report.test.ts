@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { headline, toMarkdown, type Report } from '../src/report.js';
+import { clip, headline, toMarkdown, type Report } from '../src/report.js';
 import type { Mutant } from '../src/types.js';
 import type { Verdict } from '../src/verify.js';
 
@@ -46,4 +46,9 @@ test('headlines cover nothing to add, nothing kept, and lost mutants are flagged
   assert.match(toMarkdown(report(lostOne)), /Warning: 1 mutant\(s\) caught before are no longer caught/);
   const many = { ...all, langs: [{ ...all.langs[0]!, after: { tool: 't', ms: 0, mutants: Array.from({ length: 30 }, (_, i) => mut(i + 1, 'survived')) } }] };
   assert.match(toMarkdown({ ...report(many), agent: undefined }), /- and 5 more/);
+});
+
+test('clip marks a cut with an ellipsis and leaves short text whole', () => {
+  assert.equal(clip('with (0, Some(0))', 40), 'with (0, Some(0))');
+  assert.equal(clip('abcdef', 4), 'abc…');
 });

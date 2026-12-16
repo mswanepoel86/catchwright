@@ -122,6 +122,23 @@ test('verify drops everything when the new tests catch nothing, or break the sui
   }
 });
 
+test('verify stops, and keeps the file, when the build tool refuses the test command itself', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, '.catchwright', 'runs', 'r');
+    const plan = await prepare(settings(root, base, out));
+    write(root, 'test/good.test.js', 'kills src/a.js:2\n');
+    const refusing = fakeAdapter({
+      testCommand: (ctx) => ({ argv: [process.execPath, '-e', 'console.error("error: specification `x` is ambiguous"); process.exit(101)'], cwd: ctx.root, timeoutMs: ctx.timeoutMs }),
+      commandError: (r) => /^error: specification.*$/m.exec(r.stderr)?.[0],
+    });
+    await assert.rejects(verify(plan, { outDir: out, prune: false, log: quiet, adapters: [refusing] }), /refused before any test ran[\s\S]*ambiguous[\s\S]*left in place/);
+    assert.ok(existsSync(join(root, 'test/good.test.js')));
+  } finally {
+    cleanup();
+  }
+});
+
 test('a second round aims at what still survives and reports against the first baseline', async () => {
   const { root, base, cleanup } = repo();
   const scratch = mkdtempSync(join(tmpdir(), 'cw-agent-'));

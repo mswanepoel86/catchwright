@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPrompt, survivorLines } from '../src/prompt.js';
+import { buildPrompt, survivorLines, unbuiltNote } from '../src/prompt.js';
 import type { Mutant } from '../src/types.js';
 
 const m = (line: number, extra: Partial<Mutant> = {}): Mutant => ({ id: `a.ts:${line}`, file: 'a.ts', line, mutator: 'ConditionalExpression', status: 'survived', ...extra });
@@ -33,4 +33,9 @@ test('the brief fences untrusted text so it cannot close the fence, and clips lo
   assert.match(p, /run 10\n {2}times in a row/);
   const bare = buildPrompt({ diff: 'd', survivors: [], caught: 0, guides: [], standards: '', notesPath: 'n', runs: 1 });
   assert.match(bare, /No issue text was given/);
+});
+
+test('unbuiltNote tells the agent that mutants which never built need no test', () => {
+  assert.equal(unbuiltNote(0), '');
+  assert.match(unbuiltNote(1), /1 more couldn't be built or run.*need no test/);
 });

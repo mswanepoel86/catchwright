@@ -11,6 +11,7 @@ import {
   agentRunCommand,
   baselinePassed,
   crateIdent,
+  describe,
   findPackage,
   findPackages,
   healRegistrations,
@@ -20,6 +21,8 @@ import {
   owns,
   parseManifest,
   parseOutcomes,
+  pkgSpec,
+  commandError,
   registeredName,
   registrationBlock,
   registrationsForFiles,
@@ -65,7 +68,28 @@ test('parseManifest reads package, lib, autotests, test targets and dev-dependen
   assert.equal(m.workspace, false);
   assert.deepEqual(m.tests, [{ name: 'integration', path: 'tests/lib.rs' }]);
   assert.deepEqual(m.devDeps.sort(), ['insta', 'proptest', 'rstest']);
+  assert.deepEqual(m.targetDevDeps, { proptest: 'cfg(not(target_family = "wasm"))' });
   assert.equal(crateIdent(m), 'alpha');
+});
+
+test('a dev-dependency behind a [target] table is marked as usable only where that target holds', () => {
+  const m = parseManifest(
+    '[package]\nname = "bytes"\n\n[dev-dependencies]\nserde_test = "1.0"\n\n' +
+      "[target.'cfg(loom)'.dev-dependencies]\nloom = \"0.7\"\n\n[target.x86_64-pc-windows-msvc.dev-dependencies.winapi]\nversion = \"0.3\"\n",
+  );
+  assert.deepEqual(m.devDeps, ['serde_test', 'loom', 'winapi']);
+  assert.deepEqual(m.targetDevDeps, { loom: 'cfg(loom)', winapi: 'x86_64-pc-windows-msvc' });
+  // Declared for every target as well: usable everywhere, whichever table comes first.
+  const both = "[target.'cfg(unix)'.dev-dependencies]\ntokio = \"1\"\n\n[dev-dependencies]\ntokio = \"1\"\nlibc = \"0.2\"\n\n[target.'cfg(unix)'.dev-dependencies]\nlibc = \"0.2\"\n";
+  assert.deepEqual(parseManifest(`[package]\nname = "x"\n\n${both}`).targetDevDeps, {});
+  const root = mkdtempSync(join(tmpdir(), 'cw-rust-test-'));
+  try {
+    writeFileSync(join(root, 'Cargo.toml'), "[package]\nname = \"bytes\"\n\n[dev-dependencies]\nserde_test = \"1.0\"\n\n[target.'cfg(loom)'.dev-dependencies]\nloom = \"0.7\"\n");
+    const guide = rustAdapter.testGuide(root, ['src/lib.rs']);
+    assert.match(guide, /\(serde_test, loom only where `cfg\(loom\)` holds\)/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('parseManifest fills in missing test name or path and sees workspaces', () => {
@@ -118,7 +142,7 @@ test('targetFlags picks the cargo target for each kind of test file', () => {
 
 test('selectionArgs groups packages first, then deduplicated target flags', () => {
   const args = selectionArgs(WS, ['crates/b/tests/dbl.rs', 'crates/a/tests/new_hours.rs', 'crates/b/tests/dbl.rs', 'nowhere/x.rs']);
-  assert.deepEqual(args, ['-p', 'beta', '-p', 'alpha-core', '--test', 'dbl', '--test', 'new_hours']);
+  assert.deepEqual(args, ['-p', 'beta@0.1.0', '-p', 'alpha-core@0.1.0', '--test', 'dbl', '--test', 'new_hours']);
 });
 
 test('unregisteredTests finds new top-level tests/ files but not helper modules', () => {
@@ -206,11 +230,11 @@ test('testCommand: plain cargo test, nextest, overrides and the wrapper for auto
   assert.deepEqual(full.argv, ['cargo', 'test', '--tests']);
   assert.equal(full.cwd, plain);
   assert.equal(full.env?.CARGO_TERM_COLOR, 'never');
-  assert.deepEqual(rustAdapter.testCommand(ctx(plain), ['crates/b/tests/dbl.rs']).argv, ['cargo', 'test', '-p', 'beta', '--test', 'dbl']);
+  assert.deepEqual(rustAdapter.testCommand(ctx(plain), ['crates/b/tests/dbl.rs']).argv, ['cargo', 'test', '-p', 'beta@0.1.0', '--test', 'dbl']);
   assert.deepEqual(rustAdapter.testCommand(ctx(plain, { test: ['cargo', 'test', '--all-features'] }), ['crates/b/tests/dbl.rs']).argv, [
-    'cargo', 'test', '--all-features', '-p', 'beta', '--test', 'dbl',
+    'cargo', 'test', '--all-features', '-p', 'beta@0.1.0', '--test', 'dbl',
   ]);
-  assert.deepEqual(rustAdapter.testCommand(ctx(SINGLE), ['tests/basic.rs']).argv, ['cargo', 'nextest', 'run', '-p', 'single', '--test', 'basic']);
+  assert.deepEqual(rustAdapter.testCommand(ctx(SINGLE), ['tests/basic.rs']).argv, ['cargo', 'nextest', 'run', '-p', 'single@0.1.0', '--test', 'basic']);
   assert.deepEqual(rustAdapter.testCommand(ctx(SINGLE)).argv, ['cargo', 'nextest', 'run']);
   assert.deepEqual(rustAdapter.testCommand(ctx(plain, { test: ['make', 'check'] })).argv, ['make', 'check']);
   const wrapped = rustAdapter.testCommand(ctx(WS), ['crates/a/tests/new_hours.rs']);
@@ -240,9 +264,9 @@ test('synthDiff writes the changed lines with their current text', () => {
   assert.equal(synthDiff(new Map(), () => ''), '');
 });
 
-test('mutantsArgs scopes cargo-mutants to the diff and the owning packages', () => {
+test('mutantsArgs scopes cargo-mutants to the diff and the owning packages, doctests included', () => {
   assert.deepEqual(mutantsArgs('/t/d.diff', '/t', ['a', 'b'], { nextest: false, jobs: 2 }), [
-    '--in-diff', '/t/d.diff', '--output', '/t', '--no-shuffle', '--colors', 'never', '--jobs', '2', '--package', 'a', '--package', 'b', '--', '--tests',
+    '--in-diff', '/t/d.diff', '--output', '/t', '--no-shuffle', '--colors', 'never', '--jobs', '2', '--package', 'a', '--package', 'b',
   ]);
   assert.deepEqual(mutantsArgs('/d', '/o', [], { nextest: true, jobs: 1 }).slice(-2), ['--test-tool', 'nextest']);
 });
@@ -262,7 +286,25 @@ test('parseOutcomes maps statuses, puts span mutants on a changed line, and keep
   ]);
   // A whole-body mutant starting on an unchanged line counts on the changed line it covers.
   const body = parseOutcomes(recorded, new Map([['crates/a/src/lib.rs', [9]]]));
-  assert.deepEqual(body.map((m) => [m.line, m.replacement]), [[9, '0'], [9, '1'], [9, '-1']]);
+  assert.deepEqual(body.map((m) => [m.line, m.replacement]), [
+    [9, 'replace clamp -> i32 with 0'],
+    [9, 'replace clamp -> i32 with 1'],
+    [9, 'replace clamp -> i32 with -1'],
+  ]);
+});
+
+test('describe gives the mutant in cargo-mutants\' words, so the brief says what was replaced and where', () => {
+  const span = { start: { line: 908, column: 19 }, end: { line: 908, column: 20 } };
+  assert.equal(
+    describe({ name: 'src/bytes_mut.rs:908:19: replace - with + in BytesMut::extend_from_within', file: 'src/bytes_mut.rs', span, replacement: '+' }),
+    'replace - with + in BytesMut::extend_from_within',
+  );
+  assert.equal(describe({ file: 'f.rs', span, replacement: '+' }), undefined);
+  const o: Outcomes = { outcomes: [{ scenario: { Mutant: { name: 'f.rs:1:2: replace - with +\n  in f', file: 'f.rs', span, replacement: '+', genre: 'BinaryOperator' } }, summary: 'MissedMutant' }] };
+  const [m] = parseOutcomes(o, new Map([['f.rs', [908]]]));
+  // The id keeps the bare replacement, so plans written before this change still match.
+  assert.equal(m?.id, 'f.rs:908:19:BinaryOperator:+');
+  assert.equal(m?.replacement, 'replace - with + in f');
 });
 
 test('parseOutcomes covers every status, odd genres and duplicate ids', () => {
@@ -379,4 +421,28 @@ test('tools lists cargo and cargo-mutants, plus nextest when the project uses it
   const single = await rustAdapter.tools(ctx(SINGLE));
   assert.deepEqual(single.map((t) => t.name), ['cargo', 'cargo-mutants', 'cargo-nextest']);
   assert.ok(single.every((t) => t.install.length > 0 && typeof t.present === 'boolean'));
+});
+
+test('pkgSpec names the version, so -p stays unambiguous when the lock holds another copy of the crate', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cw-rs-spec-'));
+  try {
+    writeFileSync(join(dir, 'Cargo.toml'), '[workspace]\nmembers = ["m"]\n[workspace.package]\nversion = "2.3.4"\n');
+    const inherit = { dir: 'm', manifest: parseManifest('[package]\nname = "m"\nversion.workspace = true\n') };
+    assert.equal(pkgSpec(dir, inherit), 'm@2.3.4');
+    const inline = { dir: 'm', manifest: parseManifest('[package]\nname = "m"\nversion = { workspace = true }\n') };
+    assert.equal(pkgSpec(dir, inline), 'm@2.3.4');
+    assert.equal(pkgSpec(dir, { dir: '', manifest: parseManifest('[package]\nname = "itertools"\nversion = "0.15.0"\n') }), 'itertools@0.15.0');
+    assert.equal(pkgSpec(dir, { dir: '', manifest: parseManifest('[package]\nname = "bare"\n') }), 'bare');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('commandError picks out cargo refusing the command, not a failing or non-compiling test', () => {
+  const r = (stderr: string, code = 101) => ({ code, stdout: '', stderr, timedOut: false, ms: 1 });
+  assert.equal(commandError(r('error: specification `itertools` is ambiguous\nhelp: re-run')), 'error: specification `itertools` is ambiguous');
+  assert.equal(commandError(r('error: no test target named `x` in default-run packages')), 'error: no test target named `x` in default-run packages');
+  assert.equal(commandError(r('error[E0425]: cannot find value `x`\nerror: could not compile `a`')), undefined);
+  assert.equal(commandError(r('test t ... FAILED\nerror: test failed, to rerun pass `--test t`')), undefined);
+  assert.equal(commandError(r('error: specification `x` is ambiguous', 0)), undefined);
 });

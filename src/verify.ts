@@ -7,7 +7,7 @@ import { ADAPTERS } from './adapters/index.js';
 import { exec, tailLines } from './exec.js';
 import { compare, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
 import { contextFor, suiteCommand, type Plan } from './plan.js';
-import { lost, newlyCaught } from './score.js';
+import { lost, newlyCaught, score, scoreText } from './score.js';
 import type { Adapter, ExecResult, MutationRun } from './types.js';
 
 export type DropReason = 'not-a-test' | 'flaky' | 'fails' | 'breaks-suite' | 'catches-nothing' | 'redundant';
@@ -126,6 +126,16 @@ export function failureDetail(r: ExecResult, file: string): string {
   return named.length > 0 ? `${named.join('\n')}\n...\n${tail}` : tail;
 }
 
+/** A run the build tool refused says nothing about the test, so the file stays and verify stops. */
+export function commandRefused(lang: string, file: string, argv: string[], error: string): string {
+  return [
+    `the test command for ${file} was refused before any test ran, so the tests can't be judged:`,
+    `  ${error}`,
+    `  command: ${argv.join(' ')}`,
+    `The file was left in place. Set languages.${lang}.test in .catchwright.json if the command needs changing, then run verify again.`,
+  ].join('\n');
+}
+
 async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropped: Dropped[]): Promise<string[]> {
   const kept: string[] = [];
   for (const file of files) {
@@ -137,6 +147,8 @@ async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropp
     for (let i = 1; i <= plan.runs && failedAt === 0; i++) {
       const r = await exec(cmd);
       if (r.code !== 0 || r.timedOut) {
+        const refused = adapter.commandError?.(r);
+        if (refused) throw new Error(commandRefused(adapter.lang, file, cmd.argv, refused));
         failedAt = i;
         tail = failureDetail(r, file);
       }
@@ -165,7 +177,10 @@ async function mutateAll(plan: Plan, opts: VerifyOptions): Promise<Map<string, M
   for (const l of plan.langs) {
     const adapter = adapterFor(plan, opts, l.lang);
     if (!adapter) continue;
-    runs.set(l.lang, await adapter.mutate(contextFor({ ...plan, log: opts.log }, l.lang), new Map(l.changed)));
+    const run = await adapter.mutate(contextFor({ ...plan, log: opts.log }, l.lang), new Map(l.changed));
+    const sc = score(run.mutants);
+    opts.log(`${l.lang}: ${adapter.mutationTool}: the tests now catch ${scoreText(sc)} (${run.ms} ms)`);
+    runs.set(l.lang, run);
   }
   return runs;
 }
