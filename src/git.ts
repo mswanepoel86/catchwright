@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { parseDiff } from './diff.js';
 import { exec } from './exec.js';
 import type { ChangedLines } from './types.js';
+import { joinHunks, parseHunks, type Hunk } from './undo.js';
 
 async function git(root: string, args: string[]): Promise<string> {
   const r = await exec({ argv: ['git', '-c', 'core.quotepath=on', ...args], cwd: root, timeoutMs: 120_000 });
@@ -17,6 +18,14 @@ export async function changedLines(root: string, base: string, head?: string): P
   const range = head ? [`${base}...${head}`] : [base];
   const text = await git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', ...range, '--']);
   return parseDiff(text);
+}
+
+/** Each changed region of the given files, joined where edits sit a few lines apart. */
+export async function changedHunks(root: string, base: string, head: string | undefined, paths: string[]): Promise<Hunk[]> {
+  if (paths.length === 0) return [];
+  const range = head ? [`${base}...${head}`] : [base];
+  const text = await git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', ...range, '--', ...paths]);
+  return joinHunks(parseHunks(text), (f) => readFileSync(join(root, f), 'utf8').split(/\r?\n/));
 }
 
 /** The unified diff of source files, for the agent to read. */

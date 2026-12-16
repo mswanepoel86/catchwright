@@ -11,7 +11,9 @@ description: The pipeline, and why the agent is checked rather than trusted.
    language.
 2. **Check the ground.** The project's full suite must pass before anything
    else means something. Then the mutation tool runs on the changed lines only,
-   with the existing tests. The mutants they miss are the gaps.
+   with the existing tests. Each changed region is also undone, back to its old
+   code, and the suite run once more (see below). The mutants the tests miss,
+   and the undone changes they don't notice, are the gaps.
 3. **Brief the agent.** The brief holds the issue, the diff, the surviving
    mutants (where, and what the tool changed), the test-writing standard, and a
    guide from the adapter: where new tests go, what they're called, which
@@ -31,6 +33,39 @@ description: The pipeline, and why the agent is checked rather than trusted.
    notes: suspected bugs in the change, and mutants it judged equivalent.
 
 With `--rounds 2`, a second round briefs the agent on whatever still survives.
+
+## The change undone
+
+A mutation tool plants small bugs: a flipped condition, a changed number. It
+doesn't ask the plainest question of all: would any test fail if the change
+itself had never been made? So Catchwright asks it, in every language, with
+nothing but the project's own test command. Each changed region (edits a few
+lines apart count as one) is put back to its old code, the suite runs, and the
+file is restored. If every test still passes, the change is untested, and the
+agent is briefed to write a test that passes with the change and fails without
+it.
+
+This matters most where the mutation tool has nothing to say: a one-line fix the
+tool makes no mutants for, or a change whose mutants the old tests happen to
+catch while the fix itself goes unchecked. Before this, Catchwright stopped
+there with "nothing to do".
+
+Regions that only touch comments and blank lines are skipped, and so is a
+TypeScript change to types only (both versions compile to the same JavaScript).
+When one region's old code doesn't build on its own, because it leans on
+another changed region, Catchwright undoes every change in that file together,
+and if that still doesn't build, the whole change at once. A file the change
+added is removed for the run, not emptied. An undo that never builds counts as
+an error and is left out of the score, as mutation tools do with mutants that
+don't compile. One exception: an undo that built and survived before the new
+tests, and no longer builds with them, counts as caught, because the new tests
+can't even compile without the change.
+
+Rust runs its doctests for this check, as cargo-mutants does. At most 20 undo
+runs per language are made (`undoLimit`); turn the check off with `--no-undo`
+or `"undo": false`. Code that this machine never compiles (a Windows-only
+file on Linux, say) survives its undo; the agent says so in its notes, and the
+challenge round can check the claim.
 
 ## Challenging "can't be caught"
 

@@ -391,9 +391,9 @@ test('testGuide names the file, the crate, the frameworks and how to run it', ()
   assert.match(guide, /insta/);
   assert.match(guide, /autotests = false/);
   assert.match(guide, /runTestFiles/);
-  assert.match(guide, /`cargo test -p beta --test beta_tests`/);
+  assert.match(guide, /`cargo test -p beta(@[\d.]+)? --test beta_tests`/);
   assert.match(guide, /No Cargo package owns: stray\.rs/);
-  assert.match(rustAdapter.testGuide(SINGLE, ['src/lib.rs']), /`cargo nextest run -p single --test single_tests`/);
+  assert.match(rustAdapter.testGuide(SINGLE, ['src/lib.rs']), /`cargo nextest run -p single@0\.1\.0 --test single_tests`/);
 });
 
 test('moduleSlug and agentRunCommand', () => {

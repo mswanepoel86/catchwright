@@ -705,10 +705,10 @@ function innerTimeout(ms: number): number {
   return Math.max(1_000, ms - Math.min(15_000, Math.floor(ms / 10)));
 }
 
-function testCommand(ctx: AdapterContext, files?: string[]): Cmd {
+function testCommand(ctx: AdapterContext, files?: string[], doctests = false): Cmd {
   healRegistrations(ctx.root);
   // Doctests are left out of the suite check: new test files can't break them, and they are slow.
-  const base = files ? testBase(ctx.root) : [...testBase(ctx.root), ...(usesNextest(ctx.root) ? [] : ['--tests'])];
+  const base = files || doctests ? testBase(ctx.root) : [...testBase(ctx.root), ...(usesNextest(ctx.root) ? [] : ['--tests'])];
   const select = files ? selectionArgs(ctx.root, files) : [];
   const regs = files ? registrationsForFiles(ctx.root, files) : registrationsForPackages(ctx.root, findPackages(ctx.root));
   const cmd: Cmd = { ...withOverride(ctx, 'test', base, select), env: NO_COLOR };
@@ -790,7 +790,7 @@ function packageGuide(root: string, pkg: Pkg, sources: string[]): string {
 function runGuide(root: string, pkg: Pkg, name: string, file: string): string[] {
   const testName = stem(file);
   if (pkg.manifest.autotests) {
-    return [`- Run it from the repository root: \`${testBase(root).join(' ')} -p ${name} --test ${testName}\`.`];
+    return [`- Run it from the repository root: \`${testBase(root).join(' ')} -p ${pkgSpec(root, pkg)} --test ${testName}\`.`];
   }
   return [
     '- This package sets `autotests = false`, so Cargo only compiles test targets listed in its Cargo.toml, and you must not edit Cargo.toml. ' +
@@ -837,6 +837,11 @@ async function tools(ctx: AdapterContext): Promise<ToolCheck[]> {
 /** cargo's own refusals, raised before anything compiles: a bad -p spec, a missing target, a bad flag. */
 const CARGO_REFUSAL = /^error: (?:specification `[^`]*` is ambiguous|package ID specification `[^`]*` did not match|no test target named|unexpected argument|failed to parse manifest|could not find `Cargo\.toml`).*$/m;
 
+/** rustc's own errors: the undone code didn't compile, so no test judged it. */
+export function buildError(r: ExecResult): boolean {
+  return /^error: could not compile `/m.test(`${r.stderr}\n${r.stdout}`);
+}
+
 export function commandError(r: ExecResult): string | undefined {
   if (r.code === 0 && !r.timedOut) return undefined;
   return CARGO_REFUSAL.exec(`${r.stderr}\n${r.stdout}`)?.[0];
@@ -853,4 +858,7 @@ export const rustAdapter: Adapter = {
   mutate,
   tools,
   commandError,
+  buildError,
+  // An undone change is judged by doctests too, as cargo-mutants judges a mutant.
+  undoCommand: (ctx) => testCommand(ctx, undefined, true),
 };

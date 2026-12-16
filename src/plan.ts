@@ -5,11 +5,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ADAPTERS, route } from './adapters/index.js';
 import { tailLines, exec } from './exec.js';
-import { changedLines, diffText, headSha, snapshot } from './git.js';
+import { changedHunks, changedLines, diffText, headSha, snapshot } from './git.js';
 import { buildPrompt } from './prompt.js';
 import { score, scoreText } from './score.js';
 import { loadStandards, renderStandards } from './standards.js';
-import type { Adapter, AdapterContext, ChangedLines, Cmd, Equivalent, Kind, Lang, MutationRun } from './types.js';
+import type { Adapter, AdapterContext, ChangedLines, Cmd, Equivalent, Kind, Lang, Mutant, MutationRun } from './types.js';
+import { undoable, undoMutants, type Hunk } from './undo.js';
+
+export const UNDO_LIMIT = 20;
 
 export type Overrides = Partial<Record<Lang, { test?: string[]; suite?: string[]; mutate?: string[] }>>;
 
@@ -28,6 +31,9 @@ export interface Settings {
   /** Where the plan, brief, notes and report go. */
   outDir: string;
   log: (msg: string) => void;
+  /** Undo each changed region as one more planted bug (default on), at most undoLimit of them. */
+  undo?: boolean;
+  undoLimit?: number;
   /** The language adapters to use; all of them unless a test passes its own. */
   adapters?: readonly Adapter[];
 }
@@ -36,6 +42,10 @@ export interface LangPlan {
   lang: Lang;
   changed: Array<[string, number[]]>;
   before: MutationRun;
+  /** Changed regions to undo as planted bugs; none when undo is off. */
+  hunks?: Hunk[];
+  /** How long the full suite took on the unchanged code. */
+  suiteMs?: number;
 }
 
 /** Everything verify needs, saved as plan.json in the run directory. */
@@ -50,6 +60,8 @@ export interface Plan {
   kind?: Kind;
   timeoutMs: number;
   overrides: Overrides;
+  /** The most changed regions to undo per language. */
+  undoLimit?: number;
   langs: LangPlan[];
   /** Changed files in a language no adapter could handle in this project. */
   skipped: string[];
@@ -91,21 +103,51 @@ export function planDir(root: string, outDir: string): { promptPath: string; not
   return { promptPath: join(outDir, 'prompt.md'), notesPath: join(outDir, 'notes.json') };
 }
 
+/** The mutation tool's run plus one undone-change mutant per changed region. */
+export async function mutateChange(
+  adapter: Adapter,
+  ctx: AdapterContext,
+  l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs'> & { before?: MutationRun },
+  limit = UNDO_LIMIT,
+): Promise<MutationRun> {
+  const run = await adapter.mutate(ctx, new Map(l.changed));
+  const hunks = l.hunks ?? [];
+  if (hunks.length === 0) return run;
+  const start = Date.now();
+  const undo = await undoMutants(adapter, ctx, { hunks, limit, ...(l.suiteMs ? { suiteMs: l.suiteMs } : {}) });
+  return { ...run, ms: run.ms + Date.now() - start, mutants: [...run.mutants, ...needed(undo, l.before)] };
+}
+
+/**
+ * An undo that built and survived before the new tests, and no longer builds with them, is caught:
+ * the new tests can't even compile without the change.
+ */
+export function needed(undo: Mutant[], before?: MutationRun): Mutant[] {
+  if (!before) return undo;
+  const survived = new Set(before.mutants.filter((m) => m.status === 'survived').map((m) => m.id));
+  return undo.map((m) => (m.status === 'error' && survived.has(m.id) ? { ...m, status: 'killed', neededToBuild: true } : m));
+}
+
 /** Every changed file's lines, split by language, with the baseline mutation run for each. */
 async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Promise<LangPlan[]> {
   const langs: LangPlan[] = [];
+  const files = [...byAdapter.values()].flatMap((c) => [...c.keys()]);
+  const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [adapter, changed] of byAdapter) {
     const ctx = contextFor(s, adapter.lang);
     await checkTools(adapter, ctx);
     s.log(`${adapter.lang}: running the existing tests`);
     const suiteStart = Date.now();
     await checkSuite(adapter, ctx);
-    s.log(`${adapter.lang}: the existing tests pass (${Date.now() - suiteStart} ms)`);
+    const suiteMs = Date.now() - suiteStart;
+    s.log(`${adapter.lang}: the existing tests pass (${suiteMs} ms)`);
     s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
-    const before = await adapter.mutate(ctx, changed);
+    const hunks = undoable(adapter, all).filter((h) => changed.has(h.file));
+    const l = { changed: [...changed], hunks, suiteMs };
+    const before = await mutateChange(adapter, ctx, l, s.undoLimit);
     const sc = score(before.mutants);
     s.log(`${adapter.lang}: existing tests catch ${scoreText(sc)} (${before.ms} ms)`);
-    langs.push({ lang: adapter.lang, changed: [...changed], before });
+    langs.push({ lang: adapter.lang, ...l, before });
   }
   return langs;
 }
@@ -156,6 +198,7 @@ export async function prepare(s: Settings): Promise<Plan> {
     kind: s.kind ?? 'unit',
     timeoutMs: s.timeoutMs,
     overrides: s.overrides,
+    undoLimit: s.undoLimit ?? UNDO_LIMIT,
     langs,
     skipped,
     snapshot: [...(await snapshot(root))],

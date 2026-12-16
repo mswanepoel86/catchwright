@@ -432,6 +432,11 @@ const RULES = [
   'Put fixtures under `testdata/`. Keep tests deterministic: no network, sleeps, wall-clock time, or map-order assumptions.',
 ];
 
+/** go test's mark for a package that didn't compile. */
+export function buildError(r: { stdout: string; stderr: string }): boolean {
+  return /\[(?:build|setup) failed\]/.test(`${r.stdout}\n${r.stderr}`);
+}
+
 export const goAdapter: Adapter = {
   lang: 'go',
   mutationTool: 'gremlins',
@@ -442,4 +447,5 @@ export const goAdapter: Adapter = {
   testCommand,
   mutate,
   tools,
+  buildError,
 };

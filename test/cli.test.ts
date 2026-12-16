@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { main, stamp, USAGE } from '../src/cli.js';
+import { main, settings, stamp, USAGE } from '../src/cli.js';
+import { DEFAULTS } from '../src/config.js';
 import { prepare } from '../src/plan.js';
 import { writeReport } from '../src/run.js';
 import { verify } from '../src/verify.js';
@@ -45,7 +46,7 @@ test('challenge writes a fresh brief over a checked run and keeps the earlier ro
     const out = join(root, '.catchwright', 'runs', 'c');
     const adapters = [fakeAdapter()];
     await assert.rejects(main(['challenge', '--root', root], () => undefined), /challenge needs --out/);
-    const plan = await prepare({ root, base, runs: 3, timeoutMs: 60_000, overrides: {}, outDir: out, log: quiet, adapters });
+    const plan = await prepare({ root, base, runs: 3, timeoutMs: 60_000, overrides: {}, outDir: out, log: quiet, adapters, undo: false });
     await assert.rejects(main(['challenge', '--root', root, '--out', out], () => undefined), /no report\.json/);
     write(root, 'test/r1.test.js', 'kills src/a.js:2\n');
     const check = async (notes: object): Promise<string> => {
@@ -67,4 +68,12 @@ test('challenge writes a fresh brief over a checked run and keeps the earlier ro
   } finally {
     cleanup();
   }
+});
+
+test('settings take undo from the config unless --no-undo says otherwise', () => {
+  const cfg = { ...DEFAULTS };
+  assert.equal(settings({}, cfg, '/r', quiet).undo, true);
+  assert.equal(settings({ 'no-undo': true }, cfg, '/r', quiet).undo, false);
+  assert.equal(settings({}, { ...cfg, undo: false, undoLimit: 3 }, '/r', quiet).undoLimit, 3);
+  assert.match(USAGE, /--no-undo/);
 });

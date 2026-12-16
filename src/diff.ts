@@ -35,7 +35,7 @@ function addHunk(out: ChangedLines, file: string, line: string): void {
 }
 
 /** `b/src/x.ts` -> `src/x.ts`; `/dev/null` (a deleted file) -> undefined. Handles git's quoting. */
-function headPath(raw: string): string | undefined {
+export function headPath(raw: string): string | undefined {
   let p = raw.trim();
   if (p === '/dev/null') return undefined;
   if (p.startsWith('"') && p.endsWith('"')) p = unquote(p.slice(1, -1));

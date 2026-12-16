@@ -39,6 +39,8 @@ export interface Mutant {
   /** What the mutated code looks like, when the tool reports it. */
   replacement?: string;
   status: MutantStatus;
+  /** A change undone that the new tests need just to build: they fail to compile without it. */
+  neededToBuild?: boolean;
   /** Runs only while the module loads. Some tools can't judge these, so a survivor may be a false one. */
   atLoad?: boolean;
 }
@@ -103,6 +105,12 @@ export interface Adapter {
    * of dropping them as failing.
    */
   commandError?(r: ExecResult): string | undefined;
+  /** True when a failed run never got past building: the code didn't compile, so no test judged it. */
+  buildError?(r: ExecResult): boolean;
+  /** The command that judges an undone change, when it differs from the suite (Rust adds doctests). */
+  undoCommand?(ctx: AdapterContext): Cmd;
+  /** True when two versions of a file run the same (a TypeScript change to types only). */
+  sameRuntime?(root: string, file: string, before: string, after: string): boolean;
 }
 
 /** An agent's claim that a surviving mutant changes no behaviour, so no test can catch it. */

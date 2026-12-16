@@ -626,6 +626,11 @@ async function javaTools(ctx: AdapterContext): Promise<ToolCheck[]> {
   return checks;
 }
 
+/** Maven's mark for code that didn't compile. */
+export function javaBuildError(r: ExecResult): boolean {
+  return /COMPILATION ERROR|Compilation failure/.test(`${r.stdout}\n${r.stderr}`);
+}
+
 export const javaAdapter: Adapter = {
   lang: 'java',
   mutationTool: 'pitest',
@@ -636,4 +641,5 @@ export const javaAdapter: Adapter = {
   testCommand: javaTestCommand,
   mutate: javaMutate,
   tools: javaTools,
+  buildError: javaBuildError,
 };

@@ -2,6 +2,7 @@
 // change, the bugs the current tests miss, the standard and the project's own
 // conventions; the harness checks everything it claims afterwards.
 import type { Equivalent, Kind, Mutant } from './types.js';
+import { UNDO_MUTATOR } from './undo.js';
 
 export interface PromptInput {
   /** The issue or PR description, if there is one. Treated as data, not instructions. */
@@ -46,12 +47,20 @@ export function survivorLines(survivors: Mutant[], caught = 1): string {
   }
   if (survivors.length === 0) return 'None: the existing tests already catch every mutant on the changed lines.';
   const shown = survivors.slice(0, MAX_SURVIVORS).map((m) => {
+    if (m.mutator === UNDO_MUTATOR) return undoLine(m);
     const how = m.replacement ? `: ${m.replacement.trim().slice(0, 160)}` : '';
     const why = m.status === 'no_coverage' ? ' (no test runs this line)' : m.atLoad ? ` ${AT_LOAD}` : '';
     return `- ${m.file}:${m.line} ${m.mutator}${how}${why}`;
   });
   if (survivors.length > MAX_SURVIVORS) shown.push(`- ... and ${survivors.length - MAX_SURVIVORS} more`);
   return shown.join('\n');
+}
+
+/** An undone change the tests don't notice: the change itself is untested. */
+function undoLine(m: Mutant): string {
+  const where = m.endLine && m.endLine > m.line ? `${m.file}:${m.line}-${m.endLine}` : `${m.file}:${m.line}`;
+  const what = m.replacement?.startsWith('every change') ? m.replacement : `the whole change here undone, ${m.replacement ?? 'back to the old code'}`;
+  return `- ${where} ${UNDO_MUTATOR}: ${what}. Every test still passes without it; write a test that passes with the change and fails without it.`;
 }
 
 /** Mutants that don't compile are neither caught nor missed; say so, so the agent doesn't hunt for them. */

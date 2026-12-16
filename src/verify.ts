@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { ADAPTERS } from './adapters/index.js';
 import { exec, tailLines } from './exec.js';
 import { compare, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
-import { contextFor, suiteCommand, type Plan } from './plan.js';
+import { contextFor, mutateChange, suiteCommand, type Plan } from './plan.js';
 import { lost, newlyCaught, score, scoreText } from './score.js';
 import type { Adapter, Equivalent, ExecResult, MutationRun } from './types.js';
 
@@ -174,7 +174,7 @@ async function mutateAll(plan: Plan, opts: VerifyOptions): Promise<Map<string, M
   for (const l of plan.langs) {
     const adapter = adapterFor(plan, opts, l.lang);
     if (!adapter) continue;
-    const run = await adapter.mutate(contextFor({ ...plan, log: opts.log }, l.lang), new Map(l.changed));
+    const run = await mutateChange(adapter, contextFor({ ...plan, log: opts.log }, l.lang), l, plan.undoLimit);
     const sc = score(run.mutants);
     opts.log(`${l.lang}: ${adapter.mutationTool}: the tests now catch ${scoreText(sc)} (${run.ms} ms)`);
     runs.set(l.lang, run);

@@ -9,7 +9,7 @@ import { verify } from '../src/verify.js';
 import { agentScript, fakeAdapter, git, quiet, repo, write } from './helpers.js';
 
 function settings(root: string, base: string, outDir: string, extra: Partial<Settings> = {}): Settings {
-  return { root, base, runs: 3, timeoutMs: 60_000, overrides: {}, outDir, log: quiet, adapters: [fakeAdapter()], ...extra };
+  return { root, base, runs: 3, timeoutMs: 60_000, overrides: {}, outDir, log: quiet, adapters: [fakeAdapter()], undo: false, ...extra };
 }
 
 test('prepare records the baseline and writes a brief naming the surviving mutants', async () => {

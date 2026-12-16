@@ -18,6 +18,9 @@ export interface Config {
   prune: boolean;
   /** Run a challenge round on the agent's "can't be caught" claims. */
   challenge: boolean;
+  /** Undo each changed region as one more planted bug, and the most regions to undo. */
+  undo: boolean;
+  undoLimit: number;
   timeoutMinutes: number;
   agentTimeoutMinutes: number;
   languages: Overrides;
@@ -31,6 +34,8 @@ export const DEFAULTS: Config = {
   rounds: 1,
   prune: false,
   challenge: true,
+  undo: true,
+  undoLimit: 20,
   timeoutMinutes: 30,
   agentTimeoutMinutes: 30,
   languages: {},
@@ -68,9 +73,9 @@ function languages(v: unknown): Overrides {
   return out;
 }
 
-function challengeOf(v: unknown): boolean {
-  if (v === undefined) return DEFAULTS.challenge;
-  if (typeof v !== 'boolean') throw new Error('.catchwright.json: challenge must be true or false');
+function flag(v: unknown, name: 'challenge' | 'undo'): boolean {
+  if (v === undefined) return DEFAULTS[name];
+  if (typeof v !== 'boolean') throw new Error(`.catchwright.json: ${name} must be true or false`);
   return v;
 }
 
@@ -90,7 +95,9 @@ export function parseConfig(text: string): Config {
     kind,
     rounds: positive(o['rounds'], 'rounds', DEFAULTS.rounds),
     prune: o['prune'] === true,
-    challenge: challengeOf(o['challenge']),
+    challenge: flag(o['challenge'], 'challenge'),
+    undo: flag(o['undo'], 'undo'),
+    undoLimit: positive(o['undoLimit'], 'undoLimit', DEFAULTS.undoLimit),
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),
     agentTimeoutMinutes: positive(o['agentTimeoutMinutes'], 'agentTimeoutMinutes', DEFAULTS.agentTimeoutMinutes),
     languages: languages(o['languages']),

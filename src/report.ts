@@ -2,8 +2,10 @@
 // tests catch, which files were kept, and why the rest were dropped.
 import type { ChallengeResult } from './challenge.js';
 import type { Plan } from './plan.js';
-import { isMissed, percent, score } from './score.js';
+import { isCaught, isMissed, percent, score } from './score.js';
 import type { Dropped, Verdict } from './verify.js';
+import type { Mutant } from './types.js';
+import { UNDO_MUTATOR } from './undo.js';
 
 const REASONS: Record<string, string> = {
   'not-a-test': 'not a test file, removed',
@@ -83,6 +85,16 @@ export function headline(v: Verdict): string {
   return `${v.kept.length} new test file(s) catch ${extra} of the ${missedBefore} mutant(s) the existing tests missed.`;
 }
 
+/** How many undone changes the tests notice, before and after; nothing when none were undone. */
+export function undoLines(v: Verdict): string[] {
+  const of = (ms: Mutant[]): Mutant[] => ms.filter((m) => m.mutator === UNDO_MUTATOR && m.status !== 'error');
+  const before = v.langs.flatMap((l) => of(l.before.mutants));
+  if (before.length === 0) return [];
+  const after = v.langs.flatMap((l) => of(l.after.mutants));
+  const n = (ms: Mutant[]): number => ms.filter(isCaught).length;
+  return ['', `Each changed region was also undone, back to its old code, as one more planted bug. The tests noticed ${n(before)} of ${before.length} before and ${n(after)} of ${after.length} after.`];
+}
+
 export function toMarkdown(r: Report): string {
   const v = r.verdict;
   const out = [
@@ -93,6 +105,7 @@ export function toMarkdown(r: Report): string {
     '| Language | Caught before | Caught after | Newly caught |',
     '|---|---|---|---|',
     ...v.langs.map(row),
+    ...undoLines(v),
   ];
   if (v.kept.length > 0) out.push('', '### Kept', '', ...v.kept.map((f) => `- \`${f}\` (passed ${r.plan.runs} of ${r.plan.runs} runs)`));
   if (v.dropped.length > 0) out.push('', '### Dropped', '', ...v.dropped.flatMap(droppedLines));

@@ -6,6 +6,7 @@
 // have to clean anyway. In place, Stryker rewrites only the files it mutates and restores them;
 // we keep our own copy of those files too, so a timeout kill can't leave the tree mutated.
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -479,6 +480,36 @@ function testGuide(root: string, sources: string[]): string {
   return lines.join('\n');
 }
 
+interface Transpiler {
+  transpileModule(text: string, o: { compilerOptions: Record<string, unknown>; fileName: string }): { outputText: string };
+  ScriptTarget: { ESNext: number };
+  ModuleKind: { ESNext: number };
+}
+
+/**
+ * True when both versions compile to the same JavaScript: a change to types only, which no
+ * test can see. Uses the TypeScript the project resolves; without one, nothing is judged the same.
+ */
+export function sameRuntime(root: string, file: string, before: string, after: string): boolean {
+  if (!/\.[cm]?tsx?$/.test(file)) return false;
+  let ts: Transpiler;
+  try {
+    ts = createRequire(join(root, 'package.json'))('typescript') as Transpiler;
+  } catch {
+    return false;
+  }
+  const js = (text: string): string =>
+    ts.transpileModule(text, {
+      fileName: file,
+      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, removeComments: true, verbatimModuleSyntax: false },
+    }).outputText.replace(/\s+/g, ' ');
+  try {
+    return js(before) === js(after);
+  } catch {
+    return false;
+  }
+}
+
 export const typescriptAdapter: Adapter = {
   lang: 'typescript',
   mutationTool: 'StrykerJS',
@@ -489,4 +520,5 @@ export const typescriptAdapter: Adapter = {
   testCommand,
   mutate,
   tools,
+  sameRuntime,
 };

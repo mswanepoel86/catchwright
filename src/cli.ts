@@ -7,12 +7,13 @@ import type { AgentKind } from './agents.js';
 import { judge, worthChallenging } from './challenge.js';
 import type { Kind } from './types.js';
 import { loadConfig, type Config } from './config.js';
-import { changedLines } from './git.js';
-import { contextFor, nothingToDo, prepare, readPlan, type Plan, type Settings } from './plan.js';
+import { changedHunks, changedLines } from './git.js';
+import { contextFor, mutateChange, nothingToDo, prepare, readPlan, type Plan, type Settings } from './plan.js';
 import type { Report } from './report.js';
 import { archiveRound, nextRound, run, writeReport } from './run.js';
 import { percent, score } from './score.js';
 import { verify } from './verify.js';
+import { undoable } from './undo.js';
 
 export const USAGE = `catchwright: an agent writes tests for your change; mutation testing decides which ones to keep.
 
@@ -36,6 +37,7 @@ Options:
   --rounds N        agent rounds, each aimed at what still survives (default 1)
   --prune           drop kept files that add nothing the others don't catch
   --no-challenge    run: skip the challenge round on "can't be caught" claims
+  --no-undo         skip undoing each changed region as a planted bug
   --out DIR         run directory (default .catchwright/runs/<time>)
   --root DIR        project root (default: current directory)
   -h, --help        this text
@@ -53,6 +55,7 @@ const OPTIONS = {
   rounds: { type: 'string' },
   prune: { type: 'boolean' },
   'no-challenge': { type: 'boolean' },
+  'no-undo': { type: 'boolean' },
   out: { type: 'string' },
   root: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
@@ -91,6 +94,8 @@ export function settings(v: Values, cfg: Config, root: string, log: (m: string) 
     kind: kindOf(v.kind, cfg.kind),
     timeoutMs: cfg.timeoutMinutes * 60_000,
     overrides: cfg.languages,
+    undo: v['no-undo'] ? false : cfg.undo,
+    undoLimit: cfg.undoLimit,
     outDir: resolve(v.out ?? join(root, '.catchwright', 'runs', stamp())),
     log,
   };
@@ -127,8 +132,11 @@ async function scoreOnly(s: Settings, print: (t: string) => void): Promise<void>
     print('No changed source files in a supported language.');
     return;
   }
+  const files = [...byAdapter.values()].flatMap((c) => [...c.keys()]);
+  const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [a, changed] of byAdapter) {
-    const sc = score((await a.mutate(contextFor(s, a.lang), changed)).mutants);
+    const hunks = undoable(a, all).filter((h) => changed.has(h.file));
+    const sc = score((await mutateChange(a, contextFor(s, a.lang), { changed: [...changed], hunks }, s.undoLimit)).mutants);
     print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})`);
   }
 }
