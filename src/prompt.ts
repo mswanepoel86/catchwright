@@ -32,6 +32,9 @@ function clip(text: string, max: number, what: string): string {
   return text.length <= max ? text : `${text.slice(0, max)}\n[... ${what} cut at ${max} characters]`;
 }
 
+/** Said of a survivor that runs while the module loads, where a test that breaks the import may not count. */
+export const AT_LOAD = "(runs while the module loads; the mutation tool can't always tell whether a test catches it, so don't chase it)";
+
 /** One line per surviving mutant: where it is, what the tool changed, and how. */
 export function survivorLines(survivors: Mutant[], caught = 1): string {
   if (survivors.length === 0 && caught === 0) {
@@ -40,7 +43,7 @@ export function survivorLines(survivors: Mutant[], caught = 1): string {
   if (survivors.length === 0) return 'None: the existing tests already catch every mutant on the changed lines.';
   const shown = survivors.slice(0, MAX_SURVIVORS).map((m) => {
     const how = m.replacement ? `: ${m.replacement.trim().slice(0, 160)}` : '';
-    const why = m.status === 'no_coverage' ? ' (no test runs this line)' : '';
+    const why = m.status === 'no_coverage' ? ' (no test runs this line)' : m.atLoad ? ` ${AT_LOAD}` : '';
     return `- ${m.file}:${m.line} ${m.mutator}${how}${why}`;
   });
   if (survivors.length > MAX_SURVIVORS) shown.push(`- ... and ${survivors.length - MAX_SURVIVORS} more`);

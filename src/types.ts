@@ -36,6 +36,8 @@ export interface Mutant {
   /** What the mutated code looks like, when the tool reports it. */
   replacement?: string;
   status: MutantStatus;
+  /** Runs only while the module loads. Some tools can't judge these, so a survivor may be a false one. */
+  atLoad?: boolean;
 }
 
 export interface MutationRun {

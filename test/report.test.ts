@@ -46,6 +46,8 @@ test('headlines cover nothing to add, nothing kept, and lost mutants are flagged
   assert.match(toMarkdown(report(lostOne)), /Warning: 1 mutant\(s\) caught before are no longer caught/);
   const many = { ...all, langs: [{ ...all.langs[0]!, after: { tool: 't', ms: 0, mutants: Array.from({ length: 30 }, (_, i) => mut(i + 1, 'survived')) } }] };
   assert.match(toMarkdown({ ...report(many), agent: undefined }), /- and 5 more/);
+  const atLoad = { ...all, langs: [{ ...all.langs[0]!, after: { tool: 't', ms: 0, mutants: [{ ...mut(7, 'survived'), atLoad: true }] } }] };
+  assert.match(toMarkdown(report(atLoad)), /`a\.go:7` ARITHMETIC_BASE: `a - 'b'` \(runs while the module loads, where the mutation tool may miss a test that catches it\)/);
 });
 
 test('clip marks a cut with an ellipsis and leaves short text whole', () => {

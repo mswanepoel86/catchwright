@@ -81,6 +81,49 @@ That round of testing found and fixed several problems in version 0.1:
   mutants were reported as no mutants, and a failing test file's compile error
   was cut from the report. All fixed.
 
+### TypeScript on a second project
+
+TypeScript's evidence came from one project, es-toolkit. In the proof its 6 pull
+requests went 207 of 242 for the authors against 222 for the agent, with extra
+bugs caught on 3 of them, and the fresh es-toolkit changes above only matched
+the authors. So TypeScript was run again on [immer](https://github.com/immerjs/immer),
+on 7 fixes merged between October and November 2026, each with the authors'
+tests taken out first and then scored again with them put back:
+
+| Change | Before | Authors' tests | Catchwright |
+|---|---|---|---|
+| Symbol keys in patch paths | 11 of 15 | 13 of 15 | 13 of 15 |
+| Drafts inside a replacement Set | 12 of 18 | 15 of 18 | 17 of 18 |
+| Class-only shallow copy in `new Immer()` | 3 of 8 | 6 of 8 | 6 of 8 |
+| Set snapshots in `current()` | 1 of 2 | 2 of 2 | 2 of 2 |
+| Splice start index | 1 of 2 | 2 of 2 | 2 of 2 |
+| Patches of a draft written back | 8 of 8 | 8 of 8 | nothing to do |
+| Reads of a revoked Map or Set draft | 5 of 5 | 5 of 5 | nothing to do |
+
+On the five changes with something to catch, the agent's kept tests caught 40
+of 45 mutants against 38 for the authors: as many on all five, and 2 more on
+one. Each kept file passed 10 of 10 runs and the full suite. Of the 5 left, the
+agent judged 4 to change nothing a caller can observe, and the fifth is a
+StrykerJS false survivor (below). On the two changes the old tests already
+covered fully, Catchwright stopped before the agent, as it should.
+
+What this shows plainly: on TypeScript, Catchwright's tests match the authors'
+tests across two projects when written without seeing them, and on immer they
+did better once in five. It hasn't shown large gains over careful authors on
+TypeScript; most of its value there is reaching the authors' level on changes
+that ship without tests.
+
+The immer run found two problems, both fixed:
+
+- immer keeps all its tests in one root `__tests__` folder, with names such as
+  `base.js`. Catchwright only counted files with `.test.` or `.spec.` in the
+  name, so it saw no tests and told the agent to put new ones next to the
+  source, where immer's test runner never looks. It now counts tests in
+  `__tests__` folders and uses the nearest one.
+- A mutant on code that runs while immer loads broke every test file's import.
+  StrykerJS counted that as "survived", because a file that fails to load isn't
+  a failing test. Such mutants are now marked in the brief and the report.
+
 ### Rust, end to end
 
 The two itertools rows are Rust's full flow: the brief, the agent's tests, then
@@ -111,6 +154,9 @@ it panics. It's unconfirmed, it hasn't been reported to the project, and the
 agent left it out of the tests rather than lock either behaviour in.
 
 ## Limits of the evidence
+
+- Everything on this page is unit tests. Integration tests, which cross a
+  database, HTTP or the file system, haven't been measured yet.
 
 - 28 pull requests is a strong signal, not a benchmark. The projects are popular
   and well tested, which may flatter or hurt the agent.

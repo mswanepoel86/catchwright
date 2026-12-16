@@ -31,10 +31,12 @@ function row(l: Verdict['langs'][number]): string {
   return `| ${l.lang} | ${b.caught} of ${b.caught + b.missed} (${percent(b.ratio)}) | ${a.caught} of ${a.caught + a.missed} (${percent(a.ratio)}) | ${l.newlyCaught.length} |`;
 }
 
+const LOAD_NOTE = " (runs while the module loads, where the mutation tool may miss a test that catches it)";
+
 function survivors(v: Verdict): string[] {
   const left = v.langs.flatMap((l) => l.after.mutants.filter(isMissed));
   if (left.length === 0) return [];
-  const lines = left.slice(0, 25).map((m) => `- \`${m.file}:${m.line}\` ${m.mutator}${m.replacement ? `: \`${clip(m.replacement.trim(), 160).replaceAll('`', "'")}\`` : ''}`);
+  const lines = left.slice(0, 25).map((m) => `- \`${m.file}:${m.line}\` ${m.mutator}${m.replacement ? `: \`${clip(m.replacement.trim(), 160).replaceAll('`', "'")}\`` : ''}${m.atLoad ? LOAD_NOTE : ''}`);
   if (left.length > 25) lines.push(`- and ${left.length - 25} more`);
   return ['', '### Still not caught', '', 'Some may be equivalent mutants (no behaviour change); the rest are gaps worth a look.', '', ...lines];
 }

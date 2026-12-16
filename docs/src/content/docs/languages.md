@@ -15,6 +15,14 @@ requests per language, it found the same mutants with the same verdicts.
   multi-line object is covered.
 - Stryker runs in place, with a temporary config;
   the files it mutates are restored afterwards, even after a timeout.
+- New test files go where the project keeps its tests: next to an existing
+  test for the same file, in the nearest `__tests__` folder (tests there need
+  no `.test.` in the name), in a top-level `test/` or `tests/` folder, or next
+  to the source.
+- A mutant that runs only while a module loads (StrykerJS calls it static) can
+  be reported as not caught when a test does catch it, because a test file that
+  fails to load isn't counted as failing. Catchwright marks these in the brief
+  and the report so nobody chases them.
 - Limits: Stryker must be a dev dependency of the project. Mocha, ava,
   node:test, karma, `.vue` and `.svelte` aren't supported yet. Only the root
   `package.json` is read.

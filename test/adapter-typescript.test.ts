@@ -266,19 +266,21 @@ test('parseStrykerReport maps every status and makes absolute paths repo-relativ
           { mutatorName: 'D', status: 'Ignored', location: loc(4, 1) },
           { mutatorName: 'E', status: 'Pending', location: loc(5, 1) },
           { mutatorName: 'F', status: 'SomethingNew', location: loc(6, 1) },
+          { mutatorName: 'G', status: 'Survived', location: loc(7, 1), static: true },
         ],
       },
     },
   };
   const mutants = parseStrykerReport(report, '/ignored');
   assert.deepEqual(
-    mutants.map((m) => [m.id, m.status, 'replacement' in m]),
+    mutants.map((m) => [m.id, m.status, 'replacement' in m, m.atLoad === true]),
     [
-      ['src/a.ts:1:1:A', 'timeout', false],
-      ['src/a.ts:2:1:B', 'error', false],
-      ['src/a.ts:3:1:C', 'error', false],
-      ['src/a.ts:5:1:E', 'error', false],
-      ['src/a.ts:6:1:F', 'error', false],
+      ['src/a.ts:1:1:A', 'timeout', false, false],
+      ['src/a.ts:2:1:B', 'error', false, false],
+      ['src/a.ts:3:1:C', 'error', false, false],
+      ['src/a.ts:5:1:E', 'error', false, false],
+      ['src/a.ts:6:1:F', 'error', false, false],
+      ['src/a.ts:7:1:G', 'survived', false, true],
     ],
   );
   const noRoot = parseStrykerReport({ files: { '/r/lib/b.js': report.files['/repo/src/a.ts'] ?? { mutants: [] } } }, '/r');
@@ -377,11 +379,28 @@ test('suggestTestPath follows the repo layout: __tests__, a top-level test dir, 
   const mirror = ['tests/a/x.test.ts', 'tests/b.test.ts', 'src/c.test.ts'];
   assert.equal(suggestTestPath('src/lib/util.ts', mirror, () => false).path, 'tests/lib/util.test.ts');
   assert.equal(suggestTestPath('index.mjs', [], () => false).path, 'index.test.mjs');
+  // immer's layout: every test sits in one __tests__ folder at the root, with no .test. in the name.
+  const rootDir = ['__tests__/base.js', '__tests__/patch.js', '__tests__/flow/flow.js'];
+  assert.equal(suggestTestPath('src/core/immerClass.ts', rootDir, () => false).path, '__tests__/immerClass.test.ts');
+  const local = ['src/core/__tests__/a.ts', '__tests__/b.js'];
+  assert.equal(suggestTestPath('src/core/proxy.ts', local, () => false).path, 'src/core/__tests__/proxy.test.ts');
 });
 
 test('listTestFiles finds test files and skips dependencies and build output', () => {
   const root = project({ 'src/a.test.ts': '', 'src/a.ts': '', 'node_modules/x/b.test.js': '', 'dist/c.test.js': '', 'test/d.spec.mjs': '' });
   assert.deepEqual(listTestFiles(root), ['src/a.test.ts', 'test/d.spec.mjs']);
+});
+
+test('listTestFiles counts tests in __tests__ folders without .test. in the name, but not mocks or configs', () => {
+  const root = project({
+    '__tests__/base.js': '',
+    '__tests__/data.json': '',
+    '__tests__/types.d.ts': '',
+    'src/__mocks__/fs.ts': '',
+    'vitest.config.ts': '',
+    'src/x.ts': '',
+  });
+  assert.deepEqual(listTestFiles(root), ['__tests__/base.js']);
 });
 
 test('testGuide names the new file, the existing style and how to run it', () => {

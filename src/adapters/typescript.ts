@@ -216,6 +216,7 @@ export interface StrykerMutantJson {
   replacement?: string;
   status: string;
   location: { start: Position; end: Position };
+  static?: boolean;
 }
 
 export interface StrykerReport {
@@ -271,6 +272,7 @@ function toMutant(id: string, file: string, m: StrykerMutantJson): Mutant {
   const mutant: Mutant = { id, file, line: m.location.start.line, mutator: m.mutatorName, status: STATUS[m.status] ?? 'error' };
   if (m.location.end.line > m.location.start.line) mutant.endLine = m.location.end.line;
   if (m.replacement !== undefined) mutant.replacement = m.replacement;
+  if (m.static === true) mutant.atLoad = true;
   return mutant;
 }
 
@@ -388,10 +390,16 @@ export function listTestFiles(root: string, limit = 20_000): string[] {
       seen++;
       const rel = dir ? `${dir}/${e.name}` : e.name;
       if (e.isDirectory() && !SKIP_DIRS.has(e.name)) stack.push(rel);
-      else if (e.isFile() && TEST_NAME.test(e.name)) out.push(rel);
+      else if (e.isFile() && isTestCode(rel)) out.push(rel);
     }
   }
   return out.sort();
+}
+
+/** A file of tests: named as one, or a script under a test folder, but not a mock or runner config. */
+function isTestCode(rel: string): boolean {
+  if (!isTestFile(rel) || TEST_SUPPORT.test(NAME.base(rel)) || DECLARATION.test(rel)) return false;
+  return TEST_NAME.test(NAME.base(rel)) || !rel.includes('__mocks__/');
 }
 
 function stem(file: string): string {
@@ -427,9 +435,19 @@ function layoutDir(source: string, tests: string[]): string {
   const nested = count((t) => t.includes('__tests__/'));
   const top = ['test', 'tests'].map((d) => ({ d, n: count((t) => t.startsWith(`${d}/`)) })).sort((a, b) => b.n - a.n)[0];
   const colocated = tests.length - nested - (top?.n ?? 0);
-  if (nested > colocated && nested >= (top?.n ?? 0)) return dir ? `${dir}/__tests__` : '__tests__';
+  if (nested > colocated && nested >= (top?.n ?? 0)) return nearestTestsDir(dir, tests);
   if (top && top.n > colocated) return [top.d, ...dir.split('/').filter((p) => p !== '' && p !== 'src')].join('/');
   return dir;
+}
+
+/** The closest __tests__ folder at or above `dir` that already holds tests, else one next to the source. */
+function nearestTestsDir(dir: string, tests: string[]): string {
+  const parts = dir === '' ? [] : dir.split('/');
+  for (let i = parts.length; i >= 0; i--) {
+    const at = [...parts.slice(0, i), '__tests__'].join('/');
+    if (tests.some((t) => t.startsWith(`${at}/`))) return at;
+  }
+  return dir ? `${dir}/__tests__` : '__tests__';
 }
 
 function importLines(root: string, file: string): string[] {

@@ -24,7 +24,9 @@ lines a pull request changed, gives the misses to an agent as its brief, and
 throws away whatever doesn't help.
 
 Lower-level tests are the cheap place to catch bugs. Catchwright strengthens
-unit and integration tests before anyone writes another end-to-end test.
+unit tests before anyone writes another end-to-end test. Integration tests
+(across a database, HTTP or the file system) haven't been proven yet, so the
+evidence on these pages is for unit tests only.
 
 ## What a run gives you
 
