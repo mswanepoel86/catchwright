@@ -30,6 +30,8 @@ export interface Mutant {
   id: string;
   file: string;
   line: number;
+  /** Last line the mutant spans, when it spans more than one (an object literal, a block). */
+  endLine?: number;
   mutator: string;
   /** What the mutated code looks like, when the tool reports it. */
   replacement?: string;

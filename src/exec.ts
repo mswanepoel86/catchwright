@@ -63,15 +63,22 @@ function killTree(pid: number | undefined): void {
 /** True when `program` can be found on PATH. */
 export async function onPath(program: string): Promise<boolean> {
   try {
-    const r = await exec({ argv: [program, '--version'], cwd: process.cwd(), timeoutMs: 20_000 });
-    return !r.timedOut;
+    // A timeout still means the program started: a JVM on a busy machine can take that long.
+    await exec({ argv: [program, '--version'], cwd: process.cwd(), timeoutMs: 20_000 });
+    return true;
   } catch {
     return false;
   }
 }
 
+/** Lines every JVM prints when proxy or memory options are set; they hide the real error. */
+const NOISE = /^Picked up (?:JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS):/;
+
 /** The last `n` lines of a run's output, for a report. */
 export function tailLines(r: ExecResult, n = 30): string {
-  const lines = `${r.stdout}\n${r.stderr}`.trimEnd().split('\n');
+  const lines = `${r.stdout}\n${r.stderr}`
+    .trimEnd()
+    .split('\n')
+    .filter((l) => !NOISE.test(l));
   return lines.slice(-n).join('\n');
 }

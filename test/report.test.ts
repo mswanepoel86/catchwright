@@ -16,7 +16,7 @@ const report = (v: Verdict): Report => ({ plan: { base: 'origin/main', sha: 'abc
 
 test('the report leads with the answer and shows before and after per language', () => {
   const md = toMarkdown(report(verdict({
-    dropped: [{ file: 'b_cw_test.go', reason: 'flaky', detail: 'failed on run 4 of 10' }],
+    dropped: [{ file: 'b_cw_test.go', reason: 'flaky', detail: 'failed on run 4 of 10' }, { file: 'c_cw_test.go', reason: 'fails', detail: 'c_cw_test.go:3: undefined: x\n```' }],
     reverted: ['a.go'],
     notes: { criteria: [], suspectedBugs: [{ file: 'a.go', line: 9, why: 'off by one at the end' }, { file: 'b.go', why: 'nil map' }], equivalent: [{ mutant: 'a.go:3 ARITHMETIC_BASE', why: 'x is always 0 here' }] },
   })));
@@ -24,6 +24,7 @@ test('the report leads with the answer and shows before and after per language',
   assert.match(md, /\| go \| 1 of 3 \(33%\) \| 2 of 3 \(67%\) \| 1 \|/);
   assert.match(md, /- `a_cw_test\.go` \(passed 10 of 10 runs\)/);
   assert.match(md, /- `b_cw_test\.go`: flaky/);
+  assert.match(md, /- `c_cw_test\.go`: fails on the current code\n\n {2}<details><summary>output<\/summary>\n\n {2}```\n {2}c_cw_test\.go:3: undefined: x\n {2}'''\n {2}```/);
   assert.match(md, /they were put back: `a\.go`/);
   assert.match(md, /- `a\.go:9`: off by one at the end\n- `b\.go`: nil map/);
   assert.match(md, /- `a\.go:3` ARITHMETIC_BASE: `a - 'b'`/);
@@ -36,6 +37,10 @@ test('headlines cover nothing to add, nothing kept, and lost mutants are flagged
   const all = verdict();
   const clean = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [mut(1, 'killed')] } }] };
   assert.match(headline(clean), /already catch every mutant/);
+  const none = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [] } }] };
+  assert.match(headline(none), /made no mutants on the changed lines/);
+  const unbuilt = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [mut(1, 'error')] } }] };
+  assert.match(headline(unbuilt), /made 1 mutant\(s\).*none could be built/);
   assert.match(headline(verdict({ kept: [] })), /miss 2 mutant\(s\).*no new test earned its place/);
   const lostOne = verdict({ langs: [{ ...all.langs[0]!, lost: ['a.go:1'] }] });
   assert.match(toMarkdown(report(lostOne)), /Warning: 1 mutant\(s\) caught before are no longer caught/);

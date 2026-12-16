@@ -2,13 +2,13 @@
 // only new test files, then keep only the tests that are stable, leave the
 // suite green and catch mutants the existing tests missed.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ADAPTERS } from './adapters/index.js';
 import { exec, tailLines } from './exec.js';
 import { compare, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
 import { contextFor, suiteCommand, type Plan } from './plan.js';
 import { lost, newlyCaught } from './score.js';
-import type { Adapter, MutationRun } from './types.js';
+import type { Adapter, ExecResult, MutationRun } from './types.js';
 
 export type DropReason = 'not-a-test' | 'flaky' | 'fails' | 'breaks-suite' | 'catches-nothing' | 'redundant';
 
@@ -112,6 +112,20 @@ function drop(plan: Plan, opts: VerifyOptions, files: string[], reason: DropReas
 }
 
 /** Each file runs `plan.runs` times; one failure drops it. */
+/**
+ * Why a test file failed: the lines that name it (a compiler or lint error is often far
+ * above the end of a build log), then the end of the output.
+ */
+export function failureDetail(r: ExecResult, file: string): string {
+  const name = basename(file).replace(/\.[^.]+$/, '');
+  const named = `${r.stdout}\n${r.stderr}`
+    .split('\n')
+    .filter((l) => name.length > 0 && l.includes(name))
+    .slice(0, 5);
+  const tail = tailLines(r, 15);
+  return named.length > 0 ? `${named.join('\n')}\n...\n${tail}` : tail;
+}
+
 async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropped: Dropped[]): Promise<string[]> {
   const kept: string[] = [];
   for (const file of files) {
@@ -124,7 +138,7 @@ async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropp
       const r = await exec(cmd);
       if (r.code !== 0 || r.timedOut) {
         failedAt = i;
-        tail = tailLines(r, 15);
+        tail = failureDetail(r, file);
       }
     }
     if (failedAt === 0) kept.push(file);
@@ -141,6 +155,7 @@ async function suitePasses(plan: Plan, opts: VerifyOptions): Promise<string | un
     if (!adapter) continue;
     const r = await exec(suiteCommand(adapter, contextFor({ ...plan, log: opts.log }, l.lang)));
     if (r.code !== 0 || r.timedOut) return `${l.lang}: ${tailLines(r, 15)}`;
+    opts.log(`${l.lang}: the full suite passes with the new tests (${r.ms} ms)`);
   }
   return undefined;
 }

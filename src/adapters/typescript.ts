@@ -136,8 +136,13 @@ export interface StrykerPlan {
   vmModules: boolean;
 }
 
-export function mutatePatterns(targets: ChangedLines): string[] {
-  return [...targets].flatMap(([file, lines]) => ranges(lines).map(([a, b]) => `${file}:${a}-${b}`));
+/**
+ * Stryker only makes mutants that lie wholly inside a range, so a changed line inside a
+ * multi-line object or call would get none. Each range is widened by `context` lines; the
+ * results are then cut back to mutants that touch a changed line.
+ */
+export function mutatePatterns(targets: ChangedLines, context = 5): string[] {
+  return [...targets].flatMap(([file, lines]) => ranges(lines).map(([a, b]) => `${file}:${Math.max(1, a - context)}-${b + context}`));
 }
 
 /**
@@ -264,6 +269,7 @@ function sortKey(m: StrykerMutantJson): string {
 
 function toMutant(id: string, file: string, m: StrykerMutantJson): Mutant {
   const mutant: Mutant = { id, file, line: m.location.start.line, mutator: m.mutatorName, status: STATUS[m.status] ?? 'error' };
+  if (m.location.end.line > m.location.start.line) mutant.endLine = m.location.end.line;
   if (m.replacement !== undefined) mutant.replacement = m.replacement;
   return mutant;
 }

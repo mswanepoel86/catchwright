@@ -2,7 +2,7 @@
 // tests catch, which files were kept, and why the rest were dropped.
 import type { Plan } from './plan.js';
 import { isMissed, percent, score } from './score.js';
-import type { Verdict } from './verify.js';
+import type { Dropped, Verdict } from './verify.js';
 
 const REASONS: Record<string, string> = {
   'not-a-test': 'not a test file, removed',
@@ -34,10 +34,24 @@ function survivors(v: Verdict): string[] {
   return ['', '### Still not caught', '', 'Some may be equivalent mutants (no behaviour change); the rest are gaps worth a look.', '', ...lines];
 }
 
+/** A dropped file, with the output that explains it when it failed or broke the suite. */
+function droppedLines(d: Dropped): string[] {
+  const line = `- \`${d.file}\`: ${REASONS[d.reason] ?? d.reason}`;
+  if (!d.detail || (d.reason !== 'fails' && d.reason !== 'breaks-suite')) return [line];
+  const text = d.detail.replaceAll('```', "'''").split('\n').slice(-25);
+  return [line, '', '  <details><summary>output</summary>', '', '  ```', ...text.map((l) => `  ${l}`), '  ```', '', '  </details>'];
+}
+
 /** The one-line answer at the top. */
 export function headline(v: Verdict): string {
   const extra = v.langs.reduce((n, l) => n + l.newlyCaught.length, 0);
   const missedBefore = v.langs.reduce((n, l) => n + score(l.before.mutants).missed, 0);
+  const total = v.langs.reduce((n, l) => n + score(l.before.mutants).caught + score(l.before.mutants).missed, 0);
+  if (total === 0) {
+    const broken = v.langs.reduce((n, l) => n + l.before.mutants.filter((m) => m.status === 'error').length, 0);
+    const what = broken > 0 ? `made ${broken} mutant(s) on the changed lines, but none could be built or run` : 'made no mutants on the changed lines';
+    return `The mutation tool ${what}, so Catchwright can't measure this change. Its tests need a review by hand.`;
+  }
   if (missedBefore === 0) return 'The existing tests already catch every mutant on the changed lines. Nothing to add.';
   if (v.kept.length === 0) return `The existing tests miss ${missedBefore} mutant(s) on the changed lines, and no new test earned its place.`;
   return `${v.kept.length} new test file(s) catch ${extra} of the ${missedBefore} mutant(s) the existing tests missed.`;
@@ -55,10 +69,10 @@ export function toMarkdown(r: Report): string {
     ...v.langs.map(row),
   ];
   if (v.kept.length > 0) out.push('', '### Kept', '', ...v.kept.map((f) => `- \`${f}\` (passed ${r.plan.runs} of ${r.plan.runs} runs)`));
-  if (v.dropped.length > 0) out.push('', '### Dropped', '', ...v.dropped.map((d) => `- \`${d.file}\`: ${REASONS[d.reason] ?? d.reason}`));
+  if (v.dropped.length > 0) out.push('', '### Dropped', '', ...v.dropped.flatMap(droppedLines));
   if (v.reverted.length > 0) out.push('', `The agent changed ${v.reverted.length} existing file(s); they were put back: ${v.reverted.map((f) => `\`${f}\``).join(', ')}.`);
   if (v.notes.suspectedBugs.length > 0) {
-    out.push('', '### Suspected bugs', '', 'The agent thinks the code may not do what the change intends here. Unconfirmed: read before acting.', '');
+    out.push('', '### Suspected bugs', '', 'The agent thinks the code may be wrong here, in or near the change. Unconfirmed: read before acting.', '');
     for (const b of v.notes.suspectedBugs) out.push(`- \`${b.file}${b.line ? `:${b.line}` : ''}\`: ${b.why}`);
   }
   if (v.notes.equivalent.length > 0) {

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { prepare, readPlan, type Settings } from '../src/plan.js';
+import { nothingToDo, prepare, readPlan, type Settings } from '../src/plan.js';
 import { combine, run } from '../src/run.js';
 import { verify } from '../src/verify.js';
 import { agentScript, fakeAdapter, git, quiet, repo, write } from './helpers.js';
@@ -156,6 +156,7 @@ test('run with nothing to catch skips the agent', async () => {
     const { report, markdown } = await run({ ...settings(root, base, out), rounds: 1, prune: false, agent: { kind: 'command', command: ['false'], timeoutMs: 1000 } });
     assert.equal(report.agent, undefined);
     assert.match(markdown, /already catch every mutant/);
+    assert.match(nothingToDo(readPlan(out)) ?? '', /already catch all 3 mutant/);
   } finally {
     cleanup();
   }

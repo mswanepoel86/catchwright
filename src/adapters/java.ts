@@ -252,7 +252,9 @@ export function pitArgs(plan: PitPlan): string[] {
     '--sourceDirs', plan.sourceDirs.join(','),
     '--classPathFile', plan.classPathFile,
     '--mutableCodePaths', plan.mutableCodePaths.join(','),
-    '--mutators', 'DEFAULTS',
+    // STRONGER adds the "condition always true" removals: without them, reverting a guard a
+    // fix added (the bug coming back) is never planted, and such fixes read as fully tested.
+    '--mutators', 'STRONGER',
     '--outputFormats', 'XML',
     '--timestampedReports=false',
     '--threads', String(plan.threads),

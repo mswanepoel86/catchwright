@@ -6,7 +6,7 @@ import { ADAPTERS, route } from './adapters/index.js';
 import type { AgentKind } from './agents.js';
 import { loadConfig, type Config } from './config.js';
 import { changedLines } from './git.js';
-import { contextFor, prepare, readPlan, type Settings } from './plan.js';
+import { contextFor, nothingToDo, prepare, readPlan, type Settings } from './plan.js';
 import { run, writeReport } from './run.js';
 import { percent, score } from './score.js';
 import { verify } from './verify.js';
@@ -137,7 +137,8 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
     }
     case 'prepare': {
       const plan = await prepare(s);
-      print(`Brief: ${plan.promptPath}\nWhen the agent is done: catchwright verify --out ${s.outDir}`);
+      const why = nothingToDo(plan);
+      print(why ? `Nothing for an agent to do: ${why}.` : `Brief: ${plan.promptPath}\nWhen the agent is done: catchwright verify --out ${s.outDir}`);
       return 0;
     }
     case 'verify': {

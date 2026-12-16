@@ -171,7 +171,8 @@ test("mutatePatterns uses Stryker's file:start-end ranges", () => {
     ['src/a.ts', [9, 3, 4, 5]],
     ['src/b.ts', [1]],
   ]);
-  assert.deepEqual(mutatePatterns(t), ['src/a.ts:3-5', 'src/a.ts:9-9', 'src/b.ts:1-1']);
+  assert.deepEqual(mutatePatterns(t, 0), ['src/a.ts:3-5', 'src/a.ts:9-9', 'src/b.ts:1-1']);
+  assert.deepEqual(mutatePatterns(t), ['src/a.ts:1-10', 'src/a.ts:4-14', 'src/b.ts:1-6']);
 });
 
 test('typeCheckGlob covers only the mutated files', () => {
@@ -242,7 +243,7 @@ test('parseStrykerReport reads a recorded es-toolkit run (vitest, Yarn PnP)', ()
     ],
   );
   const block = mutants.find((m) => m.id === 'src/compat/math/maxBy.ts:41:27:BlockStatement');
-  assert.deepEqual(block, { id: 'src/compat/math/maxBy.ts:41:27:BlockStatement', file: 'src/compat/math/maxBy.ts', line: 41, mutator: 'BlockStatement', replacement: '{}', status: 'no_coverage' });
+  assert.deepEqual(block, { id: 'src/compat/math/maxBy.ts:41:27:BlockStatement', file: 'src/compat/math/maxBy.ts', line: 41, endLine: 43, mutator: 'BlockStatement', replacement: '{}', status: 'no_coverage' });
 });
 
 test("parseStrykerReport ids don't depend on the order Stryker lists mutants in", () => {

@@ -7,6 +7,7 @@ const m = (line: number, extra: Partial<Mutant> = {}): Mutant => ({ id: `a.ts:${
 
 test('survivors are listed one per line, capped, with uncovered lines marked', () => {
   assert.match(survivorLines([]), /already catch every mutant/);
+  assert.match(survivorLines([], 0), /found nothing it could change.*can't be measured/);
   assert.equal(survivorLines([m(3, { replacement: '  if (true)  ' })]), '- a.ts:3 ConditionalExpression: if (true)');
   assert.match(survivorLines([m(4, { status: 'no_coverage' })]), /\(no test runs this line\)/);
   const many = survivorLines(Array.from({ length: 65 }, (_, i) => m(i + 1)));

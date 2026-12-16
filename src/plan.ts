@@ -2,7 +2,7 @@
 // they miss, and write the agent's brief. The result is saved as a plan so that
 // any agent, run by Catchwright or not, can work between prepare and verify.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { ADAPTERS, route } from './adapters/index.js';
 import { tailLines, exec } from './exec.js';
 import { changedLines, diffText, headSha, snapshot } from './git.js';
@@ -76,7 +76,8 @@ export function suiteCommand(adapter: Adapter, ctx: AdapterContext): Cmd {
 async function checkSuite(adapter: Adapter, ctx: AdapterContext): Promise<void> {
   const r = await exec(suiteCommand(adapter, ctx));
   if (r.code !== 0 || r.timedOut) {
-    throw new Error(`${adapter.lang}: the test suite fails before any change (${r.timedOut ? 'timed out' : `exit ${r.code}`}):\n${tailLines(r)}`);
+    const hint = `If part of the suite can't run here, set languages.${adapter.lang}.suite in .catchwright.json to a narrower command that passes.`;
+    throw new Error(`${adapter.lang}: the test suite fails before any change (${r.timedOut ? 'timed out' : `exit ${r.code}`}):\n${tailLines(r)}\n${hint}`);
   }
 }
 
@@ -91,7 +92,9 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
     const ctx = contextFor(s, adapter.lang);
     await checkTools(adapter, ctx);
     s.log(`${adapter.lang}: running the existing tests`);
+    const suiteStart = Date.now();
     await checkSuite(adapter, ctx);
+    s.log(`${adapter.lang}: the existing tests pass (${Date.now() - suiteStart} ms)`);
     s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
     const before = await adapter.mutate(ctx, changed);
     const sc = score(before.mutants);
@@ -150,8 +153,21 @@ export async function prepare(s: Settings): Promise<Plan> {
     createdAt: new Date().toISOString(),
   };
   writeFileSync(join(s.outDir, 'plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
-  s.log(`brief written to ${relative(process.cwd(), promptPath) || promptPath}`);
+  s.log(`brief written to ${promptPath}`);
   return plan;
+}
+
+/** Why no agent is needed for this plan, or undefined when there are mutants left to catch. */
+export function nothingToDo(plan: Plan): string | undefined {
+  const all = plan.langs.flatMap((l) => l.before.mutants);
+  const s = score(all);
+  if (s.missed > 0) return undefined;
+  if (s.caught === 0) {
+    const broken = all.filter((m) => m.status === 'error').length;
+    if (broken > 0) return `the mutation tool made ${broken} mutant(s) on the changed lines, but none of them could be built or run, so this change can't be measured this way`;
+    return "the mutation tool made no mutants on the changed lines, so this change can't be measured this way";
+  }
+  return `the existing tests already catch all ${s.caught} mutant(s) on the changed lines`;
 }
 
 export function readPlan(outDir: string): Plan {

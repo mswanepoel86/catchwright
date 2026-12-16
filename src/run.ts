@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runAgent, type AgentSpec } from './agents.js';
 import { tailLines } from './exec.js';
 import { diffText, snapshot } from './git.js';
-import { briefFor, prepare, type Plan, type Settings } from './plan.js';
+import { briefFor, nothingToDo, prepare, type Plan, type Settings } from './plan.js';
 import { toMarkdown, type Report } from './report.js';
 import { lost, newlyCaught } from './score.js';
 import { verify, type Verdict } from './verify.js';
@@ -61,7 +61,11 @@ export async function run(s: RunSettings): Promise<{ report: Report; markdown: s
   let exit = 0;
   for (let round = 1; round <= s.rounds; round++) {
     const missed = plan.langs.reduce((n, l) => n + l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage').length, 0);
-    if (missed === 0) break;
+    if (missed === 0) {
+      const why = round === 1 ? nothingToDo(plan) : undefined;
+      if (why) s.log(`no agent needed: ${why}`);
+      break;
+    }
     s.log(`round ${round}: ${s.agent.kind} is writing tests for ${missed} surviving mutant(s)`);
     const r = await runAgent(s.agent, { root: plan.root, promptPath: plan.promptPath, dir: s.outDir });
     agentMs += r.ms;

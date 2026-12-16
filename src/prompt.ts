@@ -31,7 +31,10 @@ function clip(text: string, max: number, what: string): string {
 }
 
 /** One line per surviving mutant: where it is, what the tool changed, and how. */
-export function survivorLines(survivors: Mutant[]): string {
+export function survivorLines(survivors: Mutant[], caught = 1): string {
+  if (survivors.length === 0 && caught === 0) {
+    return "None: the mutation tool found nothing it could change on these lines, so this change can't be measured this way. Any test you add will be dropped.";
+  }
   if (survivors.length === 0) return 'None: the existing tests already catch every mutant on the changed lines.';
   const shown = survivors.slice(0, MAX_SURVIVORS).map((m) => {
     const how = m.replacement ? `: ${m.replacement.trim().slice(0, 160)}` : '';
@@ -100,7 +103,7 @@ ${p.guides.join('\n\n')}
 
 ## Mutants your tests should catch
 
-${survivorLines(p.survivors)}
+${survivorLines(p.survivors, p.caught)}
 
 ## The issue
 

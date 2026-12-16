@@ -33,12 +33,16 @@ export function withOverride(ctx: AdapterContext, kind: 'test' | 'mutate', fallb
 }
 
 /** Drops mutants that are not on a changed line, and duplicates by id. */
+/** Mutants that touch a changed line: start there, or span one (a multi-line literal or block). */
 export function onChangedLines(mutants: Mutant[], changed: ChangedLines): Mutant[] {
   const seen = new Set<string>();
   return mutants.filter((m) => {
     if (seen.has(m.id)) return false;
     seen.add(m.id);
-    return changed.get(m.file)?.includes(m.line) ?? false;
+    const lines = changed.get(m.file);
+    if (!lines) return false;
+    const end = m.endLine ?? m.line;
+    return lines.some((l) => l >= m.line && l <= end);
   });
 }
 
