@@ -15,7 +15,11 @@ them, then keeps only the new test files that:
 
 Everything else is reverted, with the reason in the report. When the agent says
 a surviving bug can't be caught, a second agent tries to catch it anyway: on 7
-real changes, 16 of 31 such claims were wrong.
+real changes, 16 of 31 such claims were wrong. Each changed region is also
+undone, back to its old code, as one more planted bug: if every test still
+passes, the change itself is untested. On 16 changes where the mutation tool
+found nothing left to do, that turned up 37 untested changes; the agent's tests
+caught 27 of them, the authors' 22.
 
 ```sh
 npx catchwright doctor            # which languages and tools are ready

@@ -266,6 +266,58 @@ What to keep in mind:
   but they are still claims for you to check.
 - 7 changes is a small sample, and most of the gain is on one large change.
 
+## The change undone
+
+16 changes in the rounds above ended with "nothing to do": the existing tests
+already caught every bug the mutation tool planted on the changed lines. So
+each changed region was undone instead, back to its old code (see
+[How it works](../how-it-works/#the-change-undone)), first with the existing
+tests, then with the authors' tests from the real pull request. Then the agent
+was briefed on the undos the existing tests missed, and its tests went through
+the usual checks.
+
+| Change | Undos no old test noticed | Agent's tests catch | Authors' tests catch |
+|---|---|---|---|
+| chi `3a33ba5` | 1 | 1 | 1 |
+| chi `843cbef` | 2 | 2 | 2 |
+| chi `878fe71` | 2 | **2** | 0 |
+| chi `caf87e6` | 4 | **4** | 3 |
+| chi `d12cc49` | 3 | **3** | 2 |
+| unstorage `419921c` | 1 | 1 | 1 |
+| tempfile `6e99572` | 4 | 1 | 1 |
+| tempfile `8afa07a` | 2 | 0 | 0 |
+| tempfile `bd2b267` | 6 | 2 | 2 |
+| tempfile `e284782` | 1 | 1 | 1 |
+| itertools `340c8e9` | 3 | 3 | 3 |
+| bytes `60cbb77` | 1 | 1 | 1 |
+| bytes `00cc5ff` | 3 | 2 | 2 |
+| bytes `acd1e0f` | 1 | 1 | 1 |
+| bytes `d9d5c59` | 1 | 1 | 1 |
+| indexmap `9397ef4` | 2 | **2** | 1 |
+| **Total** | **37** | **27** | **22** |
+
+Every one of the 16 had at least one change no old test noticed, so none of
+them ends at "nothing to do" any more. The agent's tests matched or beat the
+authors' on all 16, and beat them on 4. Every kept file passed 10 of 10 runs
+and the suite.
+
+What to keep in mind:
+
+- 13 of the agent's 27 catches, and 15 of the authors' 22, are tests that
+  don't compile without the change, because they call a function or type it
+  added. That shows a test depends on the change, not that it checks every
+  behaviour; the mutation tool's own bugs inside the new code still test that.
+- The 10 caught by neither look uncatchable on reading, and the authors miss
+  them too: code this machine never compiles (Windows-only and non-Unix
+  files), refactors that behave the same, and a check that another part of the
+  same change made redundant. The agents say why in their notes.
+- Two mutation-tool bugs read as "lost" on tempfile. Both are the same bug in a
+  non-Unix file that Linux never compiles, so its "caught" at the start was a
+  flaky run, not a real catch.
+- On chi `d12cc49` the agent flagged a suspected bug: a route mounted under a
+  prefix reports only its own part of the pattern. It is unconfirmed and not
+  reported upstream.
+
 ## Limits of the evidence
 
 - The integration round is 10 changes in 6 projects. It shows the method holds
