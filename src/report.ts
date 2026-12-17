@@ -28,6 +28,8 @@ export interface Report {
   rounds: number;
   /** The challenge round's result, when one ran. */
   challenge?: ChallengeResult;
+  /** The agent ran a bug hunt: nothing survived, so it only looked for real bugs. */
+  hunt?: boolean;
 }
 
 /** What the challenge round did to the claims that mutants can't be caught. */
@@ -71,7 +73,7 @@ function droppedLines(d: Dropped): string[] {
 }
 
 /** The one-line answer at the top. */
-export function headline(v: Verdict): string {
+export function headline(v: Verdict, hunt = false): string {
   const extra = v.langs.reduce((n, l) => n + l.newlyCaught.length, 0);
   const missedBefore = v.langs.reduce((n, l) => n + score(l.before.mutants).missed, 0);
   const total = v.langs.reduce((n, l) => n + score(l.before.mutants).caught + score(l.before.mutants).missed, 0);
@@ -80,7 +82,12 @@ export function headline(v: Verdict): string {
     const what = broken > 0 ? `made ${broken} mutant(s) on the changed lines, but none could be built or run` : 'made no mutants on the changed lines';
     return `The mutation tool ${what}, so Catchwright can't measure this change. Its tests need a review by hand.`;
   }
-  if (missedBefore === 0) return 'The existing tests already catch every mutant on the changed lines. Nothing to add.';
+  if (missedBefore === 0) {
+    if (!hunt) return 'The existing tests already catch every mutant on the changed lines. Nothing to add.';
+    return backed(v).length > 0
+      ? 'The existing tests already catch every mutant on the changed lines, so the agent looked for real bugs instead.'
+      : 'The existing tests already catch every mutant on the changed lines. The agent looked for real bugs as well and found none it could show with a failing test.';
+  }
   if (v.kept.length === 0) return `The existing tests miss ${missedBefore} mutant(s) on the changed lines, and no new test earned its place.`;
   return `${v.kept.length} new test file(s) catch ${extra} of the ${missedBefore} mutant(s) the existing tests missed.`;
 }
@@ -147,7 +154,7 @@ export function toMarkdown(r: Report): string {
   const out = [
     '## Catchwright',
     '',
-    headline(v),
+    headline(v, r.hunt === true),
     ...(backed(v).length > 0 ? ['', backed(v).length === 1 ? 'The agent also wrote a test that fails on the current code because of a suspected bug. It is kept out of the suite; see Suspected bugs below.' : `The agent also wrote ${backed(v).length} tests that fail on the current code because of suspected bugs. They are kept out of the suite; see Suspected bugs below.`] : []),
     '',
     '| Language | Caught before | Caught after | Newly caught |',

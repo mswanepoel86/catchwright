@@ -363,6 +363,51 @@ What to keep in mind:
   the suite. Catchwright now deletes the compiled classes of any test it removes.
 - None of these were reported upstream; all three were already fixed there.
 
+## A bug hunt when the tests already catch everything
+
+The history search above found five more changes where the existing tests
+already caught every planted bug, including the change undone, so before the
+bug hunt the agent never saw them. With the bug hunt on (the default), the
+agent gets a different brief for such a change: check it against the issue,
+look for real bugs, and show each one with a failing test; finding nothing is a
+fine answer. Same method as above: the commit's own message is the issue, the
+agent is not told there is a bug, and each saved test is run before and after
+the real fix.
+
+| Change | Fixed later by | Agent's suspected-bug test | Against the real fix |
+|---|---|---|---|
+| bytes `0864aea` | `6b4b0ed` (`is_unique` wrong for a frozen `BytesMut`) | fails, reads the count from the wrong struct | **fails before, passes after** |
+| bytes `d4f5023` | `0a2c43a` (`reserve` breaks the front half of a split) | fails, wrong bytes after `reserve` | **fails before, passes after** |
+| bytes `ef7f257` | `60cbb77` (putting an empty buffer into an empty `BytesMut`) | fails, endless recursion aborts the process | **fails before, passes after** |
+| bytes `79fb853` | `acd1e0f` (`get_int` with zero bytes) | fails, panics on a shift overflow | **fails before, passes after** |
+| chi `3893906` | `843cbef` (`Content-Type` compared without folding case) | none | missed |
+
+Four of the five came back with a failing test for the bug upstream later
+fixed. In each, the agent's explanation names the same cause as the real fix.
+The miss was close: the agent noticed that matching is case-sensitive but put
+it down to older code and did not flag it. No test files were kept on these
+changes; there was nothing new to catch.
+
+To see whether the hunt invents bugs, it also ran on four clean changes that
+the existing tests fully cover: the upstream fixes `6b4b0ed` and `0a2c43a` in
+bytes and `f4ab9b1` and `818fdcf` in chi. Three came back with nothing. On chi
+`818fdcf` the agent flagged that `Request.Pattern` now drops a trailing slash,
+so the routes `/users` and `/users/` report the same pattern, where the code
+before that change kept it. Its test still fails on chi today, so this is open:
+it may be a real regression or an intended choice. It was not reported
+upstream.
+
+What to keep in mind:
+- The five changes were found by the history search, not picked by hand, but
+  four are from one Rust crate. Five changes and four controls are a small
+  sample; the false-alarm rate on clean code is not settled.
+- The brief asks the agent to look for bugs, which could push it to report
+  taste as a bug. It is told not to, and a suspicion only reaches the report
+  with a test that fails on the current code.
+- The hunt costs one agent run on a change that would otherwise cost nothing.
+  Turn it off with `--no-hunt` or `"hunt": false`.
+- None of these were reported upstream.
+
 ## Limits of the evidence
 
 - The integration round is 10 changes in 6 projects. It shows the method holds

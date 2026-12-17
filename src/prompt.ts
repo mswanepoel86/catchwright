@@ -27,6 +27,8 @@ export interface PromptInput {
   kind?: Kind;
   /** A challenge round: an earlier agent's claims that these survivors can't be caught. */
   claims?: Equivalent[];
+  /** A bug hunt: the existing tests catch every mutant, so the only thing left to find is a real bug. */
+  hunt?: boolean;
 }
 
 const MAX_DIFF = 60_000;
@@ -110,6 +112,37 @@ wrong. Your job is to find out: any test you add is kept only if it catches one
 of the mutants listed.${unbuiltNote(p.unbuilt ?? 0)}`;
 }
 
+/** Opening of a bug-hunt brief: nothing is left for the mutation tool, so look for real bugs. */
+function huntIntro(p: PromptInput): string {
+  return `# Look for real bugs in this change
+
+You are reviewing a code change before it merges. A mutation-testing tool
+planted small bugs (flipped conditions, off-by-one, dropped calls) on the
+changed lines, and the project's existing tests catch all ${p.caught} of them. So
+the tests do run every changed line. What they can't show is whether the change
+does the right thing in cases nobody tested. Your job is to look for a real bug:
+a case where the code doesn't do what the issue asks or what its callers expect.
+If you find one, prove it with a failing test (see "If you suspect a bug"). If
+you find none, say what you checked. Finding nothing is a fine answer; don't
+stretch a matter of taste into a bug.${unbuiltNote(p.unbuilt ?? 0)}`;
+}
+
+const HUNT_STEPS = `1. Read the issue and the diff, then the code the change calls and the code
+   that calls it. Write down the acceptance criteria the change should meet,
+   including the edge cases it handles and the ones it ought to handle.
+2. Check each criterion against the code. Look hardest where bugs hide: a value
+   at or past a boundary, an empty, huge or unusual input (separators, quoting,
+   case, encoding, a leading or trailing character), an error path and what it
+   leaves behind, a second or repeated call, state carried to the next call, a
+   resource not released or released twice, ordering, and every other caller of
+   what changed. Compare with how the rest of the codebase handles the same
+   thing.
+3. Try your doubts by running them: write a small scratch test, run it with the
+   command in the guide, and delete it when you're done unless it shows a bug.
+4. For each bug you confirm, keep one small failing test as "If you suspect a
+   bug" says. Other new test files catch nothing new here and will be dropped,
+   so don't write them. Leave every existing file as you found it.`;
+
 const CHALLENGE_STEPS = `1. Read the issue, the diff and the code around each mutant below.
 2. Treat each mutant as catchable until you have shown it isn't. Look for any
    difference a caller could see: a value at or past a boundary, an empty or
@@ -147,9 +180,12 @@ export function buildPrompt(p: PromptInput): string {
     ? fence(clip(p.issue.trim(), MAX_ISSUE, 'issue'))
     : 'No issue text was given. Work out the intent from the diff, its comments and the surrounding code.';
   const challenge = (p.claims?.length ?? 0) > 0;
+  const hunt = !challenge && p.hunt === true;
   const intro = challenge
     ? challengeIntro(p)
-    : `# Write ${integration ? 'integration tests' : 'tests'} that catch bugs in this change
+    : hunt
+      ? huntIntro(p)
+      : `# Write ${integration ? 'integration tests' : 'tests'} that catch bugs in this change
 
 You are adding tests to a code change before it merges. Your tests are kept only
 if they catch bugs on the changed lines that the project's existing tests miss.
@@ -158,7 +194,9 @@ off-by-one, dropped calls) on the changed lines and checks which ones the tests
 notice. The existing tests catch ${p.caught} of them. The ones they miss are listed below.${unbuiltNote(p.unbuilt ?? 0)}`;
   const steps = challenge
     ? CHALLENGE_STEPS
-    : `1. Read the issue and the diff. Write down the acceptance criteria the change
+    : hunt
+      ? HUNT_STEPS
+      : `1. Read the issue and the diff. Write down the acceptance criteria the change
    should meet, including the edge cases the diff handles.
 2. Write tests for those criteria. Then look at each surviving mutant below and
    ask what behaviour would expose it; add a test for that behaviour if the code
@@ -211,11 +249,11 @@ ${p.standards}
 
 ${p.guides.join('\n\n')}
 
-## Mutants your tests should catch
+${hunt ? '' : `## Mutants your tests should catch
 
 ${survivorLines(p.survivors, p.caught)}
 
-${challenge ? claimsSection(p.claims ?? []) : ''}
+`}${challenge ? claimsSection(p.claims ?? []) : ''}
 ## The issue
 
 ${issue}

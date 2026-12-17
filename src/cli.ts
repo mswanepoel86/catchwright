@@ -38,6 +38,8 @@ Options:
   --prune           drop kept files that add nothing the others don't catch
   --no-challenge    run: skip the challenge round on "can't be caught" claims
   --no-undo         skip undoing each changed region as a planted bug
+  --no-hunt         when the existing tests already catch every mutant, stop
+                    there instead of briefing the agent to look for real bugs
   --out DIR         run directory (default .catchwright/runs/<time>)
   --root DIR        project root (default: current directory)
   -h, --help        this text
@@ -56,6 +58,7 @@ const OPTIONS = {
   prune: { type: 'boolean' },
   'no-challenge': { type: 'boolean' },
   'no-undo': { type: 'boolean' },
+  'no-hunt': { type: 'boolean' },
   out: { type: 'string' },
   root: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
@@ -96,6 +99,7 @@ export function settings(v: Values, cfg: Config, root: string, log: (m: string) 
     overrides: cfg.languages,
     undo: v['no-undo'] ? false : cfg.undo,
     undoLimit: cfg.undoLimit,
+    hunt: v['no-hunt'] ? false : cfg.hunt,
     outDir: resolve(v.out ?? join(root, '.catchwright', 'runs', stamp())),
     log,
   };
@@ -154,7 +158,15 @@ async function verifyRun(outDir: string, prune: boolean, log: (t: string) => voi
   const plan = readPlan(outDir);
   const verdict = await verify(plan, { outDir, prune, log });
   const challenge = plan.claims ? judge(plan.claims, plan.langs.map((l) => l.before), verdict.langs.map((l) => l.after)) : undefined;
-  return writeReport(outDir, { plan, verdict, rounds: 1, ...(challenge ? { challenge } : {}) });
+  return writeReport(outDir, { plan, verdict, rounds: 1, ...(challenge ? { challenge } : {}), ...(plan.hunt && !plan.claims ? { hunt: true } : {}) });
+}
+
+/** What prepare tells you: where the brief is, or why no agent is needed. */
+export function prepared(plan: Plan, outDir: string): string {
+  const why = nothingToDo(plan);
+  const next = `When the agent is done: catchwright verify --out ${outDir}`;
+  if (why && plan.hunt) return `${why.charAt(0).toUpperCase()}${why.slice(1)}, so the brief asks the agent to look for real bugs instead: ${plan.promptPath}\n${next}`;
+  return why ? `Nothing for an agent to do: ${why}.` : `Brief: ${plan.promptPath}\n${next}`;
 }
 
 /** Writes a challenge brief over the last verdict in the run directory, keeping the earlier round's files. */
@@ -192,8 +204,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
     }
     case 'prepare': {
       const plan = await prepare(s);
-      const why = nothingToDo(plan);
-      print(why ? `Nothing for an agent to do: ${why}.` : `Brief: ${plan.promptPath}\nWhen the agent is done: catchwright verify --out ${s.outDir}`);
+      print(prepared(plan, s.outDir));
       return 0;
     }
     case 'verify': {

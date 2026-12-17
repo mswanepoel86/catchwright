@@ -21,6 +21,8 @@ export interface Config {
   /** Undo each changed region as one more planted bug, and the most regions to undo. */
   undo: boolean;
   undoLimit: number;
+  /** When the existing tests already catch every mutant, still brief the agent to look for real bugs. */
+  hunt: boolean;
   timeoutMinutes: number;
   agentTimeoutMinutes: number;
   languages: Overrides;
@@ -36,6 +38,7 @@ export const DEFAULTS: Config = {
   challenge: true,
   undo: true,
   undoLimit: 20,
+  hunt: true,
   timeoutMinutes: 30,
   agentTimeoutMinutes: 30,
   languages: {},
@@ -73,7 +76,7 @@ function languages(v: unknown): Overrides {
   return out;
 }
 
-function flag(v: unknown, name: 'challenge' | 'undo'): boolean {
+function flag(v: unknown, name: 'challenge' | 'undo' | 'hunt'): boolean {
   if (v === undefined) return DEFAULTS[name];
   if (typeof v !== 'boolean') throw new Error(`.catchwright.json: ${name} must be true or false`);
   return v;
@@ -97,6 +100,7 @@ export function parseConfig(text: string): Config {
     prune: o['prune'] === true,
     challenge: flag(o['challenge'], 'challenge'),
     undo: flag(o['undo'], 'undo'),
+    hunt: flag(o['hunt'], 'hunt'),
     undoLimit: positive(o['undoLimit'], 'undoLimit', DEFAULTS.undoLimit),
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),
     agentTimeoutMinutes: positive(o['agentTimeoutMinutes'], 'agentTimeoutMinutes', DEFAULTS.agentTimeoutMinutes),

@@ -32,8 +32,9 @@ export function writeReport(outDir: string, report: Report): string {
 export async function nextRound(s: Settings, plan: Plan, v: Verdict, claims?: Equivalent[]): Promise<Plan> {
   const langs = plan.langs.map((l) => ({ ...l, before: v.langs.find((r) => r.lang === l.lang)?.after ?? l.before }));
   const diff = await diffText(plan.root, plan.base, plan.head, langs.flatMap((l) => l.changed.map(([f]) => f)));
-  writeFileSync(plan.promptPath, briefFor({ ...s, root: plan.root }, langs, diff, plan.notesPath, claims));
-  const { claims: _old, ...rest } = plan;
+  // A later round never hunts: the hunt is for a change the old tests fully covered from the start.
+  writeFileSync(plan.promptPath, briefFor({ ...s, root: plan.root, hunt: false }, langs, diff, plan.notesPath, claims));
+  const { claims: _old, hunt: _hunt, ...rest } = plan;
   return { ...rest, langs, snapshot: [...(await snapshot(plan.root))], ...(claims && claims.length > 0 ? { claims } : {}) };
 }
 
@@ -85,29 +86,37 @@ export function combine(first: Plan, verdicts: Verdict[]): Verdict {
   };
 }
 
-export async function run(s: RunSettings): Promise<{ report: Report; markdown: string }> {
-  const first = await prepare(s);
+/** The agent's rounds: each aims at what still survives; a bug hunt when nothing survives from the start. */
+async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdicts: Verdict[]; agentMs: number; exit: number }> {
   let plan = first;
   const verdicts: Verdict[] = [];
   let agentMs = 0;
   let exit = 0;
   for (let round = 1; round <= s.rounds; round++) {
     const missed = plan.langs.reduce((n, l) => n + l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage').length, 0);
-    if (missed === 0) {
+    const hunt = round === 1 && missed === 0 && plan.hunt === true;
+    if (missed === 0 && !hunt) {
       const why = round === 1 ? nothingToDo(plan) : undefined;
       if (why) s.log(`no agent needed: ${why}`);
       break;
     }
-    s.log(`round ${round}: ${s.agent.kind} is writing tests for ${missed} surviving mutant(s)`);
+    s.log(hunt ? `${nothingToDo(plan) ?? 'nothing survives'}; ${s.agent.kind} is looking for real bugs in the change` : `round ${round}: ${s.agent.kind} is writing tests for ${missed} surviving mutant(s)`);
     const r = await runAgent(s.agent, { root: plan.root, promptPath: plan.promptPath, dir: s.outDir });
     agentMs += r.ms;
     exit = r.code;
     if (r.code !== 0 || r.timedOut) s.log(`the agent ${r.timedOut ? 'timed out' : `exited with ${r.code}`}; checking whatever it wrote:\n${tailLines(r, 10)}`);
     const v = await verify(plan, { outDir: s.outDir, prune: s.prune, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
     verdicts.push(v);
-    if (v.kept.length === 0 || round === s.rounds) break;
+    if (hunt || v.kept.length === 0 || round === s.rounds) break;
     plan = await nextRound(s, plan, v);
   }
+  return { plan, verdicts, agentMs, exit };
+}
+
+export async function run(s: RunSettings): Promise<{ report: Report; markdown: string }> {
+  const first = await prepare(s);
+  const { plan, verdicts, agentMs: roundsMs, exit } = await rounds(s, first);
+  let agentMs = roundsMs;
   const last = verdicts[verdicts.length - 1];
   const challenge = s.challenge && last ? await challengeRound(s, plan, last) : undefined;
   if (challenge) {
@@ -121,6 +130,7 @@ export async function run(s: RunSettings): Promise<{ report: Report; markdown: s
     verdict,
     ...(verdicts.length > 0 ? { agent: { kind: s.agent.kind, ms: agentMs, exit } } : {}),
     rounds: Math.max(verdicts.length, 1),
+    ...(first.hunt && verdicts.length > 0 ? { hunt: true } : {}),
     ...(challenge ? { challenge: challenge.result } : {}),
   };
   return { report, markdown: writeReport(s.outDir, report) };

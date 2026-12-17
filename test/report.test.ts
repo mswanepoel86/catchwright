@@ -37,6 +37,7 @@ test('headlines cover nothing to add, nothing kept, and lost mutants are flagged
   const all = verdict();
   const clean = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [mut(1, 'killed')] } }] };
   assert.match(headline(clean), /already catch every mutant/);
+  assert.match(headline(clean, true), /looked for real bugs as well and found none it could show with a failing test/);
   const none = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [] } }] };
   assert.match(headline(none), /made no mutants on the changed lines/);
   const unbuilt = { ...all, langs: [{ ...all.langs[0]!, before: { tool: 't', ms: 0, mutants: [mut(1, 'error')] } }] };

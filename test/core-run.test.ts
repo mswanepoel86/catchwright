@@ -171,12 +171,46 @@ test('run with nothing to catch skips the agent', async () => {
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'tests');
     const out = join(root, '.catchwright', 'runs', 'n');
-    const { report, markdown } = await run({ ...settings(root, base, out), rounds: 1, prune: false, challenge: false, agent: { kind: 'command', command: ['false'], timeoutMs: 1000 } });
+    const { report, markdown } = await run({ ...settings(root, base, out, { hunt: false }), rounds: 1, prune: false, challenge: false, agent: { kind: 'command', command: ['false'], timeoutMs: 1000 } });
     assert.equal(report.agent, undefined);
-    assert.match(markdown, /already catch every mutant/);
+    assert.equal(report.hunt, undefined);
+    assert.match(markdown, /already catch every mutant on the changed lines\. Nothing to add\./);
     assert.match(nothingToDo(readPlan(out)) ?? '', /already catch all 3 mutant/);
+    assert.equal(readPlan(out).hunt, undefined);
   } finally {
     cleanup();
+  }
+});
+
+test('with nothing left to catch, the agent hunts for real bugs and its failing test is set aside', async () => {
+  const { root, base, cleanup } = repo();
+  const scratch = mkdtempSync(join(tmpdir(), 'cw-agent-'));
+  try {
+    write(root, 'test/a.test.js', 'kills src/a.js:1\nkills src/a.js:2\nkills src/a.js:3\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'tests');
+    const out = join(root, '.catchwright', 'runs', 'h');
+    const notes = JSON.stringify({ suspected_bugs: [{ file: 'src/a.js', line: 2, why: 'drops the last line', test: 'test/bug.test.js' }] });
+    const agent = agentScript(scratch, { 'test/bug.test.js': 'FAIL\n', 'test/extra.test.js': 'kills src/a.js:2\n', '.catchwright/runs/h/notes.json': notes });
+    const { report, markdown } = await run({ ...settings(root, base, out), rounds: 3, prune: false, challenge: true, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
+    assert.equal(readPlan(out).hunt, true);
+    const brief = readFileSync(join(out, 'prompt.md'), 'utf8');
+    assert.match(brief, /# Look for real bugs in this change/);
+    assert.match(brief, /existing tests catch all 3 of them/);
+    assert.doesNotMatch(brief, /## Mutants your tests should catch/);
+    assert.equal(report.rounds, 1, 'a hunt is one round');
+    assert.equal(report.hunt, true);
+    assert.ok(report.agent);
+    assert.equal(report.challenge, undefined);
+    assert.deepEqual(report.verdict.kept, []);
+    assert.equal(report.verdict.notes.suspectedBugs[0]?.check?.status, 'fails');
+    assert.ok(existsSync(join(out, 'suspected', 'test', 'bug.test.js')));
+    assert.ok(!existsSync(join(root, 'test', 'extra.test.js')), 'a test that catches nothing new is dropped');
+    assert.match(markdown, /so the agent looked for real bugs instead/);
+    assert.match(markdown, /It comes with a test that fails on the current code/);
+  } finally {
+    cleanup();
+    rmSync(scratch, { recursive: true, force: true });
   }
 });
 

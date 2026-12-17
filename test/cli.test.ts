@@ -3,9 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { main, settings, stamp, USAGE } from '../src/cli.js';
+import { main, prepared, settings, stamp, USAGE } from '../src/cli.js';
 import { DEFAULTS } from '../src/config.js';
-import { prepare } from '../src/plan.js';
+import { prepare, type Plan } from '../src/plan.js';
 import { writeReport } from '../src/run.js';
 import { verify } from '../src/verify.js';
 import { fakeAdapter, quiet, repo, write } from './helpers.js';
@@ -76,4 +76,16 @@ test('settings take undo from the config unless --no-undo says otherwise', () =>
   assert.equal(settings({ 'no-undo': true }, cfg, '/r', quiet).undo, false);
   assert.equal(settings({}, { ...cfg, undo: false, undoLimit: 3 }, '/r', quiet).undoLimit, 3);
   assert.match(USAGE, /--no-undo/);
+  assert.equal(settings({}, cfg, '/r', quiet).hunt, true);
+  assert.equal(settings({ 'no-hunt': true }, cfg, '/r', quiet).hunt, false);
+  assert.match(USAGE, /--no-hunt/);
+});
+
+test('prepare says where the brief is, why no agent is needed, or that it hunts for bugs', () => {
+  const killed = { id: 'a.js:1', file: 'a.js', line: 1, mutator: 'X', status: 'killed' as const };
+  const base = { promptPath: '/o/prompt.md', langs: [{ lang: 'typescript' as const, changed: [], before: { tool: 't', ms: 0, mutants: [killed] } }] } as unknown as Plan;
+  assert.match(prepared({ ...base, hunt: true }, '/o'), /^The existing tests already catch all 1 mutant\(s\) on the changed lines, so the brief asks the agent to look for real bugs instead: \/o\/prompt\.md\nWhen the agent is done: catchwright verify --out \/o$/);
+  assert.match(prepared(base, '/o'), /^Nothing for an agent to do: the existing tests already catch all 1/);
+  const open = { ...base, langs: [{ ...base.langs[0]!, before: { tool: 't', ms: 0, mutants: [{ ...killed, status: 'survived' as const }] } }] } as Plan;
+  assert.match(prepared(open, '/o'), /^Brief: \/o\/prompt\.md\n/);
 });

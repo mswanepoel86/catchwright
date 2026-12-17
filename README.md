@@ -27,6 +27,11 @@ it out of your suite and shows it to you with its output. Going back to six
 past changes that upstream later had to fix, the agent wrote such a test for
 three of them, each failing before the real fix and passing after it.
 
+When the existing tests already catch every planted bug, the agent hunts for
+real bugs in the change instead. On five such past changes, it found the bug
+upstream later fixed in four, again each with a test that fails before the fix
+and passes after it.
+
 ```sh
 npx catchwright doctor            # which languages and tools are ready
 npx catchwright run --base main   # write, check and keep tests for this branch

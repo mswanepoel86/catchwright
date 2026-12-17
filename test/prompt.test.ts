@@ -54,3 +54,15 @@ test('an integration brief asks for real boundaries and allows only loopback net
   assert.ok(integ.includes(`${INTEGRATION_GUIDE}\n\n## The standard`));
   assert.match(INTEGRATION_GUIDE, /Don't mock or stub that boundary/);
 });
+
+test('a bug-hunt brief asks for real bugs and leaves out the mutant list', () => {
+  const p = buildPrompt({ diff: 'd', survivors: [], caught: 7, guides: ['G'], standards: 'S', notesPath: '/n.json', runs: 10, hunt: true });
+  assert.match(p, /^# Look for real bugs in this change/);
+  assert.match(p, /catch all 7 of them/);
+  assert.match(p, /Finding nothing is a fine answer/);
+  assert.match(p, /Try your doubts by running them/);
+  assert.match(p, /## If you suspect a bug/);
+  assert.doesNotMatch(p, /## Mutants your tests should catch/);
+  const challenge = buildPrompt({ diff: 'd', survivors: [m(1)], caught: 7, guides: ['G'], standards: 'S', notesPath: '/n.json', runs: 10, hunt: true, claims: [{ mutant: 'a.ts:1 X', why: 'y' }] });
+  assert.doesNotMatch(challenge, /Look for real bugs/, 'a challenge brief wins over a hunt');
+});

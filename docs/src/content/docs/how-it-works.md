@@ -36,6 +36,9 @@ description: The pipeline, and why the agent is checked rather than trusted.
 
 With `--rounds 2`, a second round briefs the agent on whatever still survives.
 
+When the existing tests already catch everything on the changed lines, the
+agent is still briefed, to hunt for real bugs (see below).
+
 ## The change undone
 
 A mutation tool plants small bugs: a flipped condition, a changed number. It
@@ -93,6 +96,20 @@ and sorts the result:
 A failing test shows that the code and the agent disagree, not who is right.
 You decide whether the test's expectation or the code is wrong. Catchwright
 never reports anything upstream for you.
+
+## A bug hunt when nothing survives
+
+Sometimes the existing tests already catch every mutant on the changed lines,
+and every undone change too. Mutation testing has nothing left to ask for, but
+that only shows the tests run every changed line, not that the change is
+right. So Catchwright briefs the agent differently: read the change against
+the issue and its callers, try the doubtful cases by running them, and keep a
+failing test for each bug it can show, as above. Finding nothing is a fine
+answer. Other test files it writes can't catch anything new, so they are
+dropped.
+
+It costs one agent run on a change that would otherwise have needed none. Turn
+it off with `--no-hunt` or `"hunt": false`.
 
 ## Challenging "can't be caught"
 

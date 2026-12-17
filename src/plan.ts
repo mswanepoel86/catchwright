@@ -34,6 +34,8 @@ export interface Settings {
   /** Undo each changed region as one more planted bug (default on), at most undoLimit of them. */
   undo?: boolean;
   undoLimit?: number;
+  /** When the existing tests already catch every mutant, brief the agent to hunt for real bugs (default on). */
+  hunt?: boolean;
   /** The language adapters to use; all of them unless a test passes its own. */
   adapters?: readonly Adapter[];
 }
@@ -71,6 +73,8 @@ export interface Plan {
   createdAt: string;
   /** Set on a challenge round: the earlier agent's claims that the survivors can't be caught. */
   claims?: Equivalent[];
+  /** The brief is a bug hunt: the existing tests already catch every mutant on the changed lines. */
+  hunt?: boolean;
 }
 
 export function contextFor(s: Pick<Settings, 'root' | 'timeoutMs' | 'overrides' | 'log'>, lang: Lang): AdapterContext {
@@ -152,9 +156,17 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
   return langs;
 }
 
+/** A bug hunt fits when nothing survives but the existing tests do catch something: the change is measured and fully covered. */
+export function huntable(langs: LangPlan[]): boolean {
+  const all = langs.flatMap((l) => l.before.mutants);
+  const s = score(all);
+  return s.missed === 0 && s.caught > 0;
+}
+
 export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath: string, claims?: Equivalent[]): string {
   const survivors = langs.flatMap((l) => l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage'));
   const caught = langs.reduce((n, l) => n + score(l.before.mutants).caught, 0);
+  const hunt = s.hunt !== false && huntable(langs);
   const unbuilt = langs.reduce((n, l) => n + score(l.before.mutants).errors, 0);
   const guides = langs.map((l) => {
     const a = (s.adapters ?? ADAPTERS).find((x) => x.lang === l.lang);
@@ -172,6 +184,7 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
     runs: s.runs,
     kind: s.kind ?? 'unit',
     ...(claims && claims.length > 0 ? { claims } : {}),
+    ...(hunt ? { hunt } : {}),
   });
 }
 
@@ -205,6 +218,7 @@ export async function prepare(s: Settings): Promise<Plan> {
     promptPath,
     notesPath,
     createdAt: new Date().toISOString(),
+    ...(s.hunt !== false && huntable(langs) ? { hunt: true } : {}),
   };
   writeFileSync(join(s.outDir, 'plan.json'), `${JSON.stringify(plan, null, 2)}\n`);
   s.log(`brief written to ${promptPath}`);
