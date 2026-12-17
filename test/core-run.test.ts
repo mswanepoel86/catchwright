@@ -284,7 +284,8 @@ test('a test the agent wrote for a suspected bug is run alone: a failing one is 
     assert.equal(notNew?.check?.status, 'missing');
     assert.equal(outside?.test, undefined);
     const md = toMarkdown({ plan: { base: 'main', sha: plan.sha, runs: 3, skipped: [] }, verdict: v, rounds: 1 });
-    assert.match(md, /also wrote 1 test\(s\) that fail on the current code because of a suspected bug/);
+    assert.match(md, /also wrote a test that fails on the current code because of a suspected bug\. It is kept out of the suite/);
+    assert.match(md, /One of these comes with a test that fails on the current code/);
     assert.match(md, /- `src\/a\.js:2`: drops the last line Its test `test\/bug\.test\.js` fails on the current code in 3 of 3 runs, so the code does behave as described\. Saved as `suspected\/test\/bug\.test\.js`\./);
     assert.match(md, /`test\/fine\.test\.js` passes on the current code, so the suspicion isn't backed/);
     assert.match(md, /- `src\/a\.js`: outside the tree\n/);

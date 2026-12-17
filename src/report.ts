@@ -128,7 +128,7 @@ export function suspectedLines(v: Verdict, runs: number): string[] {
   const n = backed(v).length;
   const lead =
     n > 0
-      ? `The agent thinks the code may be wrong here. ${n} of these come with a test that fails on the current code: read the test and decide whether its expectation or the code is right.`
+      ? `The agent thinks the code may be wrong here. ${bugs.length === 1 ? 'It comes' : n === 1 ? 'One of these comes' : `${n} of these come`} with a test that fails on the current code: read the test and decide whether its expectation or the code is right.`
       : 'The agent thinks the code may be wrong here, in or near the change. Unconfirmed: read before acting.';
   const out = ['', '### Suspected bugs', '', lead, ''];
   for (const b of bugs) {
@@ -148,7 +148,7 @@ export function toMarkdown(r: Report): string {
     '## Catchwright',
     '',
     headline(v),
-    ...(backed(v).length > 0 ? ['', `The agent also wrote ${backed(v).length} test(s) that fail on the current code because of a suspected bug. They are kept out of the suite; see Suspected bugs below.`] : []),
+    ...(backed(v).length > 0 ? ['', backed(v).length === 1 ? 'The agent also wrote a test that fails on the current code because of a suspected bug. It is kept out of the suite; see Suspected bugs below.' : `The agent also wrote ${backed(v).length} tests that fail on the current code because of suspected bugs. They are kept out of the suite; see Suspected bugs below.`] : []),
     '',
     '| Language | Caught before | Caught after | Newly caught |',
     '|---|---|---|---|',
