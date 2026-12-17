@@ -26,10 +26,32 @@ export interface LangResult {
   lost: string[];
 }
 
+/**
+ * What became of the test the agent wrote for a suspected bug, run alone on the current code.
+ * fails: it fails every run by its own assertion, so the code really behaves as the agent says.
+ * passes: the code does what the test expects, so the suspicion isn't backed (the file is then judged like any other test).
+ * flaky: it failed on some runs only. no-build: it doesn't compile or load. not-run: the build tool refused the command.
+ * missing: the notes name a file that isn't one of the agent's new test files.
+ */
+export type SuspectStatus = 'fails' | 'passes' | 'flaky' | 'no-build' | 'not-run' | 'missing';
+
+export interface SuspectCheck {
+  status: SuspectStatus;
+  /** How many runs it took to decide. */
+  runs: number;
+  /** The first failure's output, or why it couldn't run. */
+  detail?: string;
+  /** Where the failing test was saved, relative to the run directory. */
+  saved?: string;
+}
+
 export interface SuspectedBug {
   file: string;
   line?: number;
   why: string;
+  /** The agent's test file that should fail because of the bug. */
+  test?: string;
+  check?: SuspectCheck;
 }
 
 export type { Equivalent } from './types.js';
@@ -94,7 +116,7 @@ export async function sortOut(plan: Plan, opts: VerifyOptions): Promise<{ candid
 }
 
 /** Copies files into the run directory, so dropped and kept tests can be read afterwards. */
-function stash(root: string, outDir: string, kind: 'kept' | 'dropped', files: string[]): void {
+function stash(root: string, outDir: string, kind: 'kept' | 'dropped' | 'suspected', files: string[]): void {
   for (const f of files) {
     const to = join(outDir, kind, f);
     mkdirSync(dirname(to), { recursive: true });
@@ -102,9 +124,15 @@ function stash(root: string, outDir: string, kind: 'kept' | 'dropped', files: st
   }
 }
 
+/** Takes test files out of the tree, and whatever the build made from them. */
+function removeTests(plan: Plan, opts: VerifyOptions, files: string[]): void {
+  removeFiles(plan.root, files);
+  for (const a of inPlan(plan, opts)) a.forget?.(plan.root, files);
+}
+
 function drop(plan: Plan, opts: VerifyOptions, files: string[], reason: DropReason, out: Dropped[], detail?: string): void {
   stash(plan.root, opts.outDir, 'dropped', files);
-  removeFiles(plan.root, files);
+  removeTests(plan, opts, files);
   for (const file of files) out.push({ file, reason, ...(detail ? { detail } : {}) });
 }
 
@@ -131,6 +159,77 @@ export function commandRefused(lang: string, file: string, argv: string[], error
     `  command: ${argv.join(' ')}`,
     `The file was left in place. Set languages.${lang}.test in .catchwright.json if the command needs changing, then run verify again.`,
   ].join('\n');
+}
+
+/** One run of a suspect test, sorted: undefined means it passed. */
+function failureKind(adapter: Adapter, r: ExecResult): { status: Exclude<SuspectStatus, 'passes' | 'flaky' | 'missing'>; refused?: string } | undefined {
+  if (r.code === 0 && !r.timedOut) return undefined;
+  const refused = adapter.commandError?.(r);
+  if (refused) return { status: 'not-run', refused };
+  return { status: adapter.buildError?.(r) ? 'no-build' : 'fails' };
+}
+
+async function checkOne(plan: Plan, opts: VerifyOptions, adapter: Adapter, file: string): Promise<SuspectCheck> {
+  const cmd = adapter.testCommand(contextFor({ ...plan, log: opts.log }, adapter.lang), [file]);
+  const first = await exec(cmd);
+  const kind = failureKind(adapter, first);
+  if (!kind) return { status: 'passes', runs: 1 };
+  if (kind.status === 'not-run') return { status: 'not-run', runs: 1, detail: kind.refused ?? '' };
+  const detail = failureDetail(first, file);
+  if (kind.status === 'no-build') return { status: 'no-build', runs: 1, detail };
+  for (let i = 2; i <= plan.runs; i++) {
+    if (!failureKind(adapter, await exec(cmd))) return { status: 'flaky', runs: i, detail: `passed on run ${i} of ${plan.runs}\n${detail}` };
+  }
+  return { status: 'fails', runs: plan.runs, detail };
+}
+
+/** A path from the notes, as the snapshot spells it, or undefined when it can't be one of the agent's files. */
+function notePath(p: string): string | undefined {
+  const clean = p.replace(/^\.\//, '');
+  if (clean === '' || clean.startsWith('/') || clean.split('/').includes('..') || isOwnFile(clean)) return undefined;
+  return clean;
+}
+
+/**
+ * Runs each test the agent wrote for a suspected bug, alone, with its other new files set aside.
+ * A test that fails or can't run is saved under suspected/ and taken out of the tree, so the
+ * suite stays green; one that passes goes back among the candidates and is judged like any other.
+ */
+export async function checkSuspects(
+  plan: Plan,
+  opts: VerifyOptions,
+  candidates: string[],
+  bugs: SuspectedBug[],
+): Promise<{ candidates: string[]; bugs: SuspectedBug[] }> {
+  const checks = new Map<string, SuspectCheck>();
+  for (const test of new Set(bugs.flatMap((b) => (b.test ? [b.test] : [])))) {
+    const adapter = candidates.includes(test) ? ownerOf(plan, opts, test) : undefined;
+    if (!adapter) {
+      checks.set(test, { status: 'missing', runs: 0, detail: 'not one of the new test files' });
+      continue;
+    }
+    const aside = join(opts.outDir, 'aside-suspect');
+    const others = candidates.filter((f) => f !== test && existsSync(join(plan.root, f)));
+    for (const f of others) {
+      mkdirSync(dirname(join(aside, f)), { recursive: true });
+      renameSync(join(plan.root, f), join(aside, f));
+    }
+    let check: SuspectCheck;
+    try {
+      check = await checkOne(plan, opts, adapter, test);
+    } finally {
+      for (const f of others) renameSync(join(aside, f), join(plan.root, f));
+    }
+    if (check.status !== 'passes') {
+      stash(plan.root, opts.outDir, 'suspected', [test]);
+      removeTests(plan, opts, [test]);
+      check.saved = join('suspected', test);
+    }
+    checks.set(test, check);
+    opts.log(`${test}: suspected-bug test ${check.status === 'fails' ? `fails on the current code (${check.runs} of ${plan.runs} runs)` : check.status}`);
+  }
+  const out = candidates.filter((f) => !checks.has(f) || checks.get(f)?.status === 'passes');
+  return { candidates: out, bugs: bugs.map((b) => (b.test && checks.has(b.test) ? { ...b, check: checks.get(b.test) } : b)) };
 }
 
 async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropped: Dropped[]): Promise<string[]> {
@@ -199,6 +298,7 @@ async function prune(plan: Plan, opts: VerifyOptions, files: string[], full: Set
     const aside = join(opts.outDir, 'aside');
     mkdirSync(dirname(join(aside, file)), { recursive: true });
     renameSync(join(plan.root, file), join(aside, file));
+    for (const a of inPlan(plan, opts)) a.forget?.(plan.root, [file]);
     const without = caughtIds(plan, await mutateAll(plan, opts));
     const needed = [...full].some((id) => !without.has(id));
     renameSync(join(aside, file), join(plan.root, file));
@@ -224,7 +324,10 @@ export function readNotes(path: string): Verdict['notes'] {
       .map((e) => ({ mutant: e['mutant'] as string, why: e['why'] as string }));
     const suspectedBugs = records(o['suspected_bugs'])
       .filter((b) => typeof b['file'] === 'string' && typeof b['why'] === 'string')
-      .map((b) => ({ file: b['file'] as string, why: b['why'] as string, ...(typeof b['line'] === 'number' ? { line: b['line'] } : {}) }));
+      .map((b) => {
+        const test = typeof b['test'] === 'string' ? notePath(b['test']) : undefined;
+        return { file: b['file'] as string, why: b['why'] as string, ...(typeof b['line'] === 'number' ? { line: b['line'] } : {}), ...(test ? { test } : {}) };
+      });
     return { criteria, suspectedBugs, equivalent, ...(typeof o['notes'] === 'string' ? { text: o['notes'] } : {}) };
   } catch {
     return { criteria: [], suspectedBugs: [], equivalent: [] };
@@ -240,7 +343,11 @@ function results(plan: Plan, runs: Map<string, MutationRun>): LangResult[] {
 
 export async function verify(plan: Plan, opts: VerifyOptions): Promise<Verdict> {
   const started = Date.now();
-  const { candidates, reverted, dropped } = await sortOut(plan, opts);
+  const sorted = await sortOut(plan, opts);
+  const { reverted, dropped } = sorted;
+  const notes = readNotes(plan.notesPath);
+  const { candidates, bugs } = await checkSuspects(plan, opts, sorted.candidates, notes.suspectedBugs);
+  notes.suspectedBugs = bugs;
   opts.log(`${candidates.length} new test file(s) to check`);
   let kept = await flakeRuns(plan, opts, candidates, dropped);
   const broken = kept.length > 0 ? await suitePasses(plan, opts) : undefined;
@@ -259,5 +366,5 @@ export async function verify(plan: Plan, opts: VerifyOptions): Promise<Verdict> 
     } else if (opts.prune) kept = await prune(plan, opts, kept, full, dropped);
   }
   stash(plan.root, opts.outDir, 'kept', kept);
-  return { kept, dropped, reverted, langs: results(plan, runs), notes: readNotes(plan.notesPath), ms: Date.now() - started };
+  return { kept, dropped, reverted, langs: results(plan, runs), notes, ms: Date.now() - started };
 }

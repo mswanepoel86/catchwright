@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { nothingToDo, prepare, readPlan, type Settings } from '../src/plan.js';
 import { combine, run } from '../src/run.js';
+import { toMarkdown } from '../src/report.js';
 import { verify } from '../src/verify.js';
 import { agentScript, fakeAdapter, git, quiet, repo, write } from './helpers.js';
 
@@ -247,5 +248,68 @@ test('a challenge that catches nothing keeps the claim, now made by two agents',
   } finally {
     cleanup();
     rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test('a test the agent wrote for a suspected bug is run alone: a failing one is set aside, a passing one judged like the rest', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, '.catchwright', 'runs', 's');
+    const plan = await prepare(settings(root, base, out));
+    write(root, 'test/bug.test.js', 'FAIL\n');
+    write(root, 'test/fine.test.js', 'kills src/a.js:2\n');
+    write(root, 'test/other.test.js', 'kills src/a.js:3\n');
+    write(
+      root,
+      plan.notesPath.slice(root.length + 1),
+      JSON.stringify({
+        suspected_bugs: [
+          { file: 'src/a.js', line: 2, why: 'drops the last line', test: './test/bug.test.js' },
+          { file: 'src/a.js', line: 3, why: 'wrong case', test: 'test/fine.test.js' },
+          { file: 'src/a.js', why: 'not a new file', test: 'src/a.js' },
+          { file: 'src/a.js', why: 'outside the tree', test: '../x.test.js' },
+        ],
+      }),
+    );
+    const v = await verify(plan, { outDir: out, prune: false, log: quiet, adapters: [fakeAdapter()] });
+    assert.deepEqual(v.kept.sort(), ['test/fine.test.js', 'test/other.test.js']);
+    assert.deepEqual(v.dropped, []);
+    const [bug, fine, notNew, outside] = v.notes.suspectedBugs;
+    assert.equal(bug?.check?.status, 'fails');
+    assert.equal(bug?.check?.runs, 3);
+    assert.equal(bug?.check?.saved, join('suspected', 'test', 'bug.test.js'));
+    assert.ok(existsSync(join(out, 'suspected', 'test', 'bug.test.js')));
+    assert.ok(!existsSync(join(root, 'test', 'bug.test.js')));
+    assert.deepEqual(fine?.check, { status: 'passes', runs: 1 });
+    assert.equal(notNew?.check?.status, 'missing');
+    assert.equal(outside?.test, undefined);
+    const md = toMarkdown({ plan: { base: 'main', sha: plan.sha, runs: 3, skipped: [] }, verdict: v, rounds: 1 });
+    assert.match(md, /also wrote 1 test\(s\) that fail on the current code because of a suspected bug/);
+    assert.match(md, /- `src\/a\.js:2`: drops the last line Its test `test\/bug\.test\.js` fails on the current code in 3 of 3 runs, so the code does behave as described\. Saved as `suspected\/test\/bug\.test\.js`\./);
+    assert.match(md, /`test\/fine\.test\.js` passes on the current code, so the suspicion isn't backed/);
+    assert.match(md, /- `src\/a\.js`: outside the tree\n/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a suspected-bug test that does not build, or whose command is refused, shows nothing and does not stop verify', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, '.catchwright', 'runs', 'b');
+    const plan = await prepare(settings(root, base, out));
+    write(root, 'test/broken.test.js', 'FAIL\nBUILD\n');
+    write(root, plan.notesPath.slice(root.length + 1), JSON.stringify({ suspected_bugs: [{ file: 'src/a.js', why: 'x', test: 'test/broken.test.js' }] }));
+    const building = fakeAdapter({ buildError: (r) => r.code !== 0 });
+    let v = await verify(plan, { outDir: out, prune: false, log: quiet, adapters: [building] });
+    assert.equal(v.notes.suspectedBugs[0]?.check?.status, 'no-build');
+    const again = await prepare(settings(root, base, out));
+    write(root, 'test/broken.test.js', 'FAIL\n');
+    write(root, again.notesPath.slice(root.length + 1), JSON.stringify({ suspected_bugs: [{ file: 'src/a.js', why: 'x', test: 'test/broken.test.js' }] }));
+    const refusing = fakeAdapter({ commandError: (r) => (r.code !== 0 ? 'refused' : undefined) });
+    v = await verify(again, { outDir: out, prune: false, log: quiet, adapters: [refusing] });
+    assert.deepEqual(v.notes.suspectedBugs[0]?.check, { status: 'not-run', runs: 1, detail: 'refused', saved: join('suspected', 'test', 'broken.test.js') });
+  } finally {
+    cleanup();
   }
 });

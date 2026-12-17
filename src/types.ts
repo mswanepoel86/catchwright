@@ -107,6 +107,11 @@ export interface Adapter {
   commandError?(r: ExecResult): string | undefined;
   /** True when a failed run never got past building: the code didn't compile, so no test judged it. */
   buildError?(r: ExecResult): boolean;
+  /**
+   * Removes what the build made from test files that were taken out of the tree, when the test
+   * runner would otherwise still find it (Maven runs compiled classes left in target/test-classes).
+   */
+  forget?(root: string, files: string[]): void;
   /** The command that judges an undone change, when it differs from the suite (Rust adds doctests). */
   undoCommand?(ctx: AdapterContext): Cmd;
   /** True when two versions of a file run the same (a TypeScript change to types only). */

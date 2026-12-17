@@ -53,6 +53,23 @@ export function moduleOf(root: string, file: string): string {
   return '.';
 }
 
+/**
+ * Deletes the classes Maven compiled from removed test sources. Surefire runs whatever is in
+ * target/test-classes, so a dropped test would otherwise still run, and fail, in the full suite.
+ */
+export function forgetJava(root: string, files: string[]): void {
+  for (const file of files) {
+    const m = TEST_ROOT.exec(file);
+    if (!m || !file.endsWith('.java')) continue;
+    const rel = file.slice(m.index + m[0].length, -'.java'.length);
+    const mod = moduleOf(root, file);
+    const dir = join(root, mod, 'target', 'test-classes', NAME.dir(rel));
+    const base = NAME.base(rel);
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) if (f === `${base}.class` || f.startsWith(`${base}$`)) rmSync(join(dir, f), { force: true });
+  }
+}
+
 /** The `package` a Java source declares, '' for the default package. */
 export function packageOf(source: string): string {
   const noComments = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
@@ -636,6 +653,7 @@ export const javaAdapter: Adapter = {
   mutationTool: 'pitest',
   owns: ownsJava,
   isTestFile: isJavaTestFile,
+  forget: forgetJava,
   detect: (root) => has(root, 'pom.xml'),
   testGuide: javaTestGuide,
   testCommand: javaTestCommand,

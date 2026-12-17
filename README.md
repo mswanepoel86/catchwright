@@ -21,6 +21,12 @@ passes, the change itself is untested. On 16 changes where the mutation tool
 found nothing left to do, that turned up 37 untested changes; the agent's tests
 caught 27 of them, the authors' 22.
 
+When the code looks wrong against the issue, the agent writes one small test
+that states the right behaviour and fails. Catchwright runs it on its own, keeps
+it out of your suite and shows it to you with its output. Going back to five
+past changes that upstream later had to fix, the agent wrote such a test for
+three of them, each failing before the real fix and passing after it.
+
 ```sh
 npx catchwright doctor            # which languages and tools are ready
 npx catchwright run --base main   # write, check and keep tests for this branch

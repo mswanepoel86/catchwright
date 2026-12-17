@@ -23,6 +23,8 @@ description: The pipeline, and why the agent is checked rather than trusted.
    taken before the agent ran:
    - edits to existing files are reverted;
    - new files that aren't tests are removed;
+   - a test the agent wrote for a suspected bug runs on its own and is set
+     aside (see below);
    - each new test file runs ten times; one failure drops it;
    - the full suite runs once; a failure drops the new files;
    - the mutation tool runs again; if the new tests catch nothing the old ones
@@ -66,6 +68,31 @@ runs per language are made (`undoLimit`); turn the check off with `--no-undo`
 or `"undo": false`. Code that this machine never compiles (a Windows-only
 file on Linux, say) survives its undo; the agent says so in its notes, and the
 challenge round can check the claim.
+
+## Suspected bugs come with a failing test
+
+While writing tests, the agent sometimes finds that the code doesn't do what the
+issue says. It must never weaken a test to pass on wrong behaviour, so before,
+it left the case out and wrote a sentence in its notes. Now it writes one small
+test in a file of its own that states what the code should do, lists it under
+`suspected_bugs` with the path as `"test"`, and leaves it failing.
+
+Catchwright runs that file alone, with the agent's other new files set aside,
+and sorts the result:
+
+- **fails** every run, by its own assertion: the code really does behave as the
+  agent says. The test is saved under `suspected/` in the run directory and
+  taken out of the tree, so the suite stays green. The report shows the
+  suspicion, the test's path and its failure output.
+- **passes**: the code already does what the test expects, so the suspicion
+  isn't backed. The file goes back among the agent's tests and is judged like
+  the rest.
+- **flaky**, **doesn't build**, or **couldn't be run**: it shows nothing; the
+  file is saved but not trusted.
+
+A failing test shows that the code and the agent disagree, not who is right.
+You decide whether the test's expectation or the code is wrong. Catchwright
+never reports anything upstream for you.
 
 ## Challenging "can't be caught"
 

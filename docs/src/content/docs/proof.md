@@ -315,8 +315,49 @@ What to keep in mind:
   non-Unix file that Linux never compiles, so its "caught" at the start was a
   flaky run, not a real catch.
 - On chi `d12cc49` the agent flagged a suspected bug: a route mounted under a
-  prefix reports only its own part of the pattern. It is unconfirmed and not
-  reported upstream.
+  prefix reports only its own part of the pattern. Upstream fixed exactly that
+  later (see below); it was not reported from here.
+
+## Suspected bugs, checked against later fixes
+
+A suspected bug is only worth your time if it is real. To test that without
+choosing the bugs by hand, the method works backwards from history: find a fix
+commit whose removed lines all come from one small, recent earlier commit, go
+back to that earlier commit, and run Catchwright on it as if it were a new pull
+request, with the commit's own message as the issue. The agent is not told
+there is a bug. Then the saved suspected-bug test is run before and after the
+real fix: a real catch fails before it and passes after it.
+
+| Change | Fixed later by | Agent's suspected-bug test | Against the real fix |
+|---|---|---|---|
+| chi `3e5747d` | `f4ab9b1` (#846: the root route reports an empty pattern) | fails, root `/` gives `""` | **fails before, passes after** |
+| jsoup `4b733b1` | `6bef938` (#2452: `foreignObject` compared in the wrong case) | fails, scope check misses `foreignObject` | **fails before, passes with the fix** |
+| chi `d12cc49` | `818fdcf` (#1089: a mounted route reports only its own part of the pattern) | fails, mounted pattern is cut short | **fails before, passes after** |
+| bytes `7553a67` | `d6e1999` (reserve asks for too much memory) | none | missed |
+| bytes `068ed41` | `10d1f6e` (aliasing that only Miri reports) | none | missed |
+
+Three of the five changes that reached the agent came back with a failing test
+for the bug upstream later fixed, and the agent's test stated the same expected
+behaviour as the fix. No suspected-bug test pointed at something that was not a
+bug. In every case the tests Catchwright kept still pass once the fix is in, so
+they don't lock the bug in. (On chi `d12cc49` the kept test checks the two
+build-tag files that a later, separate change deleted, so it can't run on the
+fixed code; it does not touch the bug.)
+
+What to keep in mind:
+- chi `d12cc49` was picked because an earlier run had already flagged it, so it
+  is not a blind pick. The other four were found by the history search.
+- Five more changes found by the search never reached the agent: the existing
+  tests already caught every planted bug, so there was nothing to write. Five
+  could not run on today's toolchains (old suites that fail on current Python
+  or Rust, unbuildable mutants, or no source file in a supported language).
+- Both misses are hard: one needs a memory-allocation measurement, the other
+  needs Miri. The agent's tests for those changes still caught 7 of 10 and 1 of 1
+  of the planted bugs, and still pass with the fix.
+- Running this found a Catchwright bug in Java: a test file removed from the
+  tree still ran from its compiled class, so a removed suspected-bug test broke
+  the suite. Catchwright now deletes the compiled classes of any test it removes.
+- None of these were reported upstream; all three were already fixed there.
 
 ## Limits of the evidence
 

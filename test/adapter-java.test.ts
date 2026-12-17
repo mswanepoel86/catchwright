@@ -9,6 +9,7 @@ import {
   PIT_JUNIT5_VERSION,
   PIT_VERSION,
   describeSource,
+  forgetJava,
   frameworkOf,
   groupByModule,
   isJavaTestFile,
@@ -429,5 +430,22 @@ test('mutate runs build, PIT and the report end to end with stand-in tools', { s
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test('forgetJava deletes the classes compiled from removed test sources, and only those', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cw-forget-'));
+  try {
+    writeFileSync(join(root, 'pom.xml'), '<project/>');
+    mkdirSync(join(root, 'core'), { recursive: true });
+    writeFileSync(join(root, 'core', 'pom.xml'), '<project/>');
+    const dir = join(root, 'core', 'target', 'test-classes', 'org', 'x');
+    mkdirSync(dir, { recursive: true });
+    for (const f of ['GoneTest.class', 'GoneTest$Inner.class', 'GoneTest$1.class', 'GoneTests.class', 'KeptTest.class']) writeFileSync(join(dir, f), '');
+    forgetJava(root, ['core/src/test/java/org/x/GoneTest.java', 'core/src/main/java/org/x/Main.java', 'notes.txt']);
+    assert.deepEqual(readdirSync(dir).sort(), ['GoneTests.class', 'KeptTest.class']);
+    forgetJava(root, ['src/test/java/org/none/NoTest.java']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

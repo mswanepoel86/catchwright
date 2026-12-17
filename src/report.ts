@@ -3,7 +3,7 @@
 import type { ChallengeResult } from './challenge.js';
 import type { Plan } from './plan.js';
 import { isCaught, isMissed, percent, score } from './score.js';
-import type { Dropped, Verdict } from './verify.js';
+import type { Dropped, SuspectedBug, Verdict } from './verify.js';
 import type { Mutant } from './types.js';
 import { UNDO_MUTATOR } from './undo.js';
 
@@ -95,12 +95,60 @@ export function undoLines(v: Verdict): string[] {
   return ['', `Each changed region was also undone, back to its old code, as one more planted bug. The tests noticed ${n(before)} of ${before.length} before and ${n(after)} of ${after.length} after.`];
 }
 
+/** What the run of a suspected bug's own test showed, in a sentence. */
+export function suspectText(b: SuspectedBug, runs: number): string {
+  const c = b.check;
+  if (!b.test) return '';
+  if (!c) return `Its test \`${b.test}\` wasn't run.`;
+  const saved = c.saved ? ` Saved as \`${c.saved}\`.` : '';
+  switch (c.status) {
+    case 'fails':
+      return `Its test \`${b.test}\` fails on the current code in ${c.runs} of ${runs} runs, so the code does behave as described.${saved}`;
+    case 'passes':
+      return `Its test \`${b.test}\` passes on the current code, so the suspicion isn't backed.`;
+    case 'flaky':
+      return `Its test \`${b.test}\` failed on some runs only, so it shows nothing for sure.${saved}`;
+    case 'no-build':
+      return `Its test \`${b.test}\` doesn't build, so it shows nothing.${saved}`;
+    case 'not-run':
+      return `Its test \`${b.test}\` couldn't be run: ${c.detail ?? 'the command was refused'}.${saved}`;
+    case 'missing':
+      return `The test it names, \`${b.test}\`, isn't one of the new test files.`;
+  }
+}
+
+function backed(v: Verdict): SuspectedBug[] {
+  return v.notes.suspectedBugs.filter((b) => b.check?.status === 'fails');
+}
+
+/** The agent's suspicions, each with what its own test showed; a failing test's output under it. */
+export function suspectedLines(v: Verdict, runs: number): string[] {
+  const bugs = v.notes.suspectedBugs;
+  if (bugs.length === 0) return [];
+  const n = backed(v).length;
+  const lead =
+    n > 0
+      ? `The agent thinks the code may be wrong here. ${n} of these come with a test that fails on the current code: read the test and decide whether its expectation or the code is right.`
+      : 'The agent thinks the code may be wrong here, in or near the change. Unconfirmed: read before acting.';
+  const out = ['', '### Suspected bugs', '', lead, ''];
+  for (const b of bugs) {
+    const said = suspectText(b, runs);
+    out.push(`- \`${b.file}${b.line ? `:${b.line}` : ''}\`: ${b.why}${said ? ` ${said}` : ''}`);
+    if (b.check?.status === 'fails' && b.check.detail) {
+      const text = b.check.detail.replaceAll('```', "'''").split('\n').slice(-25);
+      out.push('', '  <details><summary>test output</summary>', '', '  ```', ...text.map((l) => `  ${l}`), '  ```', '', '  </details>');
+    }
+  }
+  return out;
+}
+
 export function toMarkdown(r: Report): string {
   const v = r.verdict;
   const out = [
     '## Catchwright',
     '',
     headline(v),
+    ...(backed(v).length > 0 ? ['', `The agent also wrote ${backed(v).length} test(s) that fail on the current code because of a suspected bug. They are kept out of the suite; see Suspected bugs below.`] : []),
     '',
     '| Language | Caught before | Caught after | Newly caught |',
     '|---|---|---|---|',
@@ -110,10 +158,7 @@ export function toMarkdown(r: Report): string {
   if (v.kept.length > 0) out.push('', '### Kept', '', ...v.kept.map((f) => `- \`${f}\` (passed ${r.plan.runs} of ${r.plan.runs} runs)`));
   if (v.dropped.length > 0) out.push('', '### Dropped', '', ...v.dropped.flatMap(droppedLines));
   if (v.reverted.length > 0) out.push('', `The agent changed ${v.reverted.length} existing file(s); they were put back: ${v.reverted.map((f) => `\`${f}\``).join(', ')}.`);
-  if (v.notes.suspectedBugs.length > 0) {
-    out.push('', '### Suspected bugs', '', 'The agent thinks the code may be wrong here, in or near the change. Unconfirmed: read before acting.', '');
-    for (const b of v.notes.suspectedBugs) out.push(`- \`${b.file}${b.line ? `:${b.line}` : ''}\`: ${b.why}`);
-  }
+  out.push(...suspectedLines(v, r.plan.runs));
   if (r.challenge) out.push(...challengeLines(r.challenge));
   if (v.notes.equivalent.length > 0) {
     out.push('', '### Mutants the agent judged equivalent', '', 'These change no behaviour, so no test can catch them. The agent\'s reasons, unchecked:', '');

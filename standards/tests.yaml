@@ -142,17 +142,24 @@ clauses:
     level: advisory
     title: Never assert a bug
     statement: >-
-      Every assertion must hold on the current code. When the code looks wrong
-      against the issue, don't write a test that locks the wrong behaviour in;
-      report it as a suspected bug instead.
+      Every assertion in a kept test must hold on the current code. When the
+      code looks wrong against the issue, don't write a test that locks the
+      wrong behaviour in; write one small test, in its own file, that states the
+      right behaviour and fails, and report it as a suspected bug.
     why: >-
       A test that enshrines a bug makes the later fix look like a regression.
-      A suspected bug is worth more to the reviewer than another passing test.
-    check: The agent lists suspected bugs in its notes; the report shows them.
+      A suspected bug is worth more to the reviewer than another passing test,
+      and a failing test that shows it is worth more than a sentence.
+    check: >-
+      The agent lists suspected bugs in its notes with their tests; Catchwright
+      runs each test alone, keeps it out of the suite, and the report shows
+      whether it fails.
     examples:
       - situation: The issue says empty input returns [], the code returns null.
         expect: pass
-        reason: Reported as a suspected bug, with no test asserting null.
+        reason: >-
+          Reported as a suspected bug, with a separate test asserting [] that
+          fails, and no test asserting null.
 
   - id: CW-HERMETIC
     level: advisory
