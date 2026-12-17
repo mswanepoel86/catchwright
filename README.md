@@ -23,7 +23,7 @@ caught 27 of them, the authors' 22.
 
 When the code looks wrong against the issue, the agent writes one small test
 that states the right behaviour and fails. Catchwright runs it on its own, keeps
-it out of your suite and shows it to you with its output. Going back to five
+it out of your suite and shows it to you with its output. Going back to six
 past changes that upstream later had to fix, the agent wrote such a test for
 three of them, each failing before the real fix and passing after it.
 

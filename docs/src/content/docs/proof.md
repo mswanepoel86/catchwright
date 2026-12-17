@@ -335,8 +335,9 @@ real fix: a real catch fails before it and passes after it.
 | chi `d12cc49` | `818fdcf` (#1089: a mounted route reports only its own part of the pattern) | fails, mounted pattern is cut short | **fails before, passes after** |
 | bytes `7553a67` | `d6e1999` (reserve asks for too much memory) | none | missed |
 | bytes `068ed41` | `10d1f6e` (aliasing that only Miri reports) | none | missed |
+| sqlite-utils `87cf1c5` | `adc10df` (a leading `;` slips a `COMMIT` past the new scanner) | none | missed |
 
-Three of the five changes that reached the agent came back with a failing test
+Three of the six changes that reached the agent came back with a failing test
 for the bug upstream later fixed, and the agent's test stated the same expected
 behaviour as the fix. No suspected-bug test pointed at something that was not a
 bug. In every case the tests Catchwright kept still pass once the fix is in, so
@@ -346,14 +347,17 @@ fixed code; it does not touch the bug.)
 
 What to keep in mind:
 - chi `d12cc49` was picked because an earlier run had already flagged it, so it
-  is not a blind pick. The other four were found by the history search.
+  is not a blind pick. The other five were found by the history search.
 - Five more changes found by the search never reached the agent: the existing
   tests already caught every planted bug, so there was nothing to write. Five
-  could not run on today's toolchains (old suites that fail on current Python
-  or Rust, unbuildable mutants, or no source file in a supported language).
-- Both misses are hard: one needs a memory-allocation measurement, the other
-  needs Miri. The agent's tests for those changes still caught 7 of 10 and 1 of 1
-  of the planted bugs, and still pass with the fix.
+  could not run here: old suites that fail on current Python or Rust,
+  unbuildable mutants, no source file in a supported language, or a package
+  this machine doesn't have.
+- Two misses are hard to see from a test: one needs a memory-allocation
+  measurement, the other needs Miri. The third, on sqlite-utils, is the kind
+  the agent should find: its 45 new tests covered comments before a statement
+  but never a leading `;`. On all three, the agent's kept tests still pass once
+  the fix is in.
 - Running this found a Catchwright bug in Java: a test file removed from the
   tree still ran from its compiled class, so a removed suspected-bug test broke
   the suite. Catchwright now deletes the compiled classes of any test it removes.
