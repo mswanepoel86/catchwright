@@ -25,7 +25,8 @@ export interface ExecResult {
   ms: number;
 }
 
-export type MutantStatus = 'killed' | 'survived' | 'no_coverage' | 'timeout' | 'error';
+/** unsteady: the result changed when the mutant was run again, so it is left out of the score. */
+export type MutantStatus = 'killed' | 'survived' | 'no_coverage' | 'timeout' | 'error' | 'unsteady';
 
 /** One mutation the tool applied to a changed line, and what the tests did about it. */
 export interface Mutant {
@@ -43,6 +44,8 @@ export interface Mutant {
   neededToBuild?: boolean;
   /** Runs only while the module loads. Some tools can't judge these, so a survivor may be a false one. */
   atLoad?: boolean;
+  /** For an unsteady mutant: its result on the first run. */
+  was?: MutantStatus;
 }
 
 export interface MutationRun {

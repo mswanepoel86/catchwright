@@ -55,3 +55,13 @@ test('clip marks a cut with an ellipsis and leaves short text whole', () => {
   assert.equal(clip('with (0, Some(0))', 40), 'with (0, Some(0))');
   assert.equal(clip('abcdef', 4), 'abc…');
 });
+
+test('mutants that changed when run again are named and left out of the score', () => {
+  const all = verdict();
+  const shaky = { ...mut(5, 'unsteady'), was: 'killed' as const };
+  const one = { ...all, langs: [{ ...all.langs[0]!, after: { ...all.langs[0]!.after, mutants: [...all.langs[0]!.after.mutants, shaky] } }] };
+  assert.match(toMarkdown(report(one)), /\n\nOne mutant gave a different result when run again, which points at a flaky test or a slow run\. It is left out of the score\./);
+  const two = { ...one, langs: [{ ...one.langs[0]!, before: { ...one.langs[0]!.before, mutants: [...one.langs[0]!.before.mutants, mut(6, 'unsteady')] } }] };
+  assert.match(toMarkdown(report(two)), /2 mutants gave a different result when run again.* They are left out of the score\./);
+  assert.doesNotMatch(toMarkdown(report(all)), /different result when run again/);
+});

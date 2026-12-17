@@ -408,6 +408,51 @@ What to keep in mind:
   Turn it off with `--no-hunt` or `"hunt": false`.
 - None of these were reported upstream.
 
+## Steadier scores
+
+Earlier rounds showed scores moving between runs of the same change, so the
+same five changes were scored three times each with nothing changed, using the
+mutation tools alone (no agent):
+
+| Change | Language | Mutants | Same result every run? |
+|---|---|---|---|
+| chi `9f8adb1` | Go | 4 | yes |
+| sqlite-utils `cfcf5d7` | Python | 62 | yes |
+| unstorage `d72c1e5` | TypeScript | 61 | no: one undone region caught on run 1, missed on runs 2 and 3 |
+| tempfile `2632fb9` | Rust | 10 | yes |
+| jsoup `8ca4902f` | Java | 154 | yes, including 4 that time out every run |
+
+Noise is rare, then, but when it happens it lands on exactly the results that
+decide the outcome. The unstorage change was run eight more times against a
+fixed baseline, with no new tests, as `verify` would see it:
+
+| Baseline | Runs that showed a change that isn't there, before | With steadier scores |
+|---|---|---|
+| the run that caught the undone region | 4 of 4 (it looks "lost") | 0 of 4 |
+| a run that missed it | 0 of 4 | 0 of 4 |
+
+Across 11 full runs, that undone region was caught once. Before this version, a
+baseline taken on that run warned that the new tests had lost a mutant and
+scored them one lower. Now the mutant is left out and counted in the report as
+one that gave a different result. A rerun of that one region took about 9
+seconds, against three minutes for a full run, because it redoes only the lines
+involved; that is the price of rechecking a mutant the new tests are credited
+with.
+
+What to keep in mind:
+- Only one change in five showed noise, so this guards against a rare failure.
+  It does not make a flaky suite steady.
+- No real run produced a false "newly caught" result, so that path is tested
+  only with a planted flaky result in the unit tests.
+- One recheck catches a result that flips often. A result that flips rarely,
+  like the unstorage one, can agree with itself on a rerun; above, all 8 reruns
+  of it agreed. That is why a mutant the old tests caught and then missed is
+  left out without a rerun.
+- The baseline is not rechecked, so a mutant caught by chance there is never
+  shown to the agent. Nor are timeouts on their own: on jsoup, the same four
+  timed out on every run, and one of them, an undone region that loops forever,
+  would cost its whole limit again on each rerun.
+
 ## Limits of the evidence
 
 - The integration round is 10 changes in 6 projects. It shows the method holds

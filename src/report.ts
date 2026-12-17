@@ -149,6 +149,15 @@ export function suspectedLines(v: Verdict, runs: number): string[] {
   return out;
 }
 
+/** Mutants left out of the score because their result changed when run again. */
+export function unsteadyLines(v: Verdict): string[] {
+  const ids = new Set<string>();
+  for (const l of v.langs) for (const m of [...l.before.mutants, ...l.after.mutants]) if (m.status === 'unsteady') ids.add(`${l.lang}:${m.id}`);
+  if (ids.size === 0) return [];
+  const one = ids.size === 1;
+  return ['', `${one ? 'One mutant' : `${ids.size} mutants`} gave a different result when run again, which points at a flaky test or a slow run. ${one ? 'It is' : 'They are'} left out of the score.`];
+}
+
 export function toMarkdown(r: Report): string {
   const v = r.verdict;
   const out = [
@@ -171,6 +180,7 @@ export function toMarkdown(r: Report): string {
     out.push('', '### Mutants the agent judged equivalent', '', 'These change no behaviour, so no test can catch them. The agent\'s reasons, unchecked:', '');
     for (const e of v.notes.equivalent) out.push(`- ${e.mutant}: ${e.why}`);
   }
+  out.push(...unsteadyLines(v));
   const lostAny = v.langs.flatMap((l) => l.lost);
   if (lostAny.length > 0) out.push('', `Warning: ${lostAny.length} mutant(s) caught before are no longer caught. That points at a flaky existing test.`);
   out.push(...survivors(v));

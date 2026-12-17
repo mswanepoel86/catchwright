@@ -79,6 +79,11 @@ test('settings take undo from the config unless --no-undo says otherwise', () =>
   assert.equal(settings({}, cfg, '/r', quiet).hunt, true);
   assert.equal(settings({ 'no-hunt': true }, cfg, '/r', quiet).hunt, false);
   assert.match(USAGE, /--no-hunt/);
+  assert.equal(settings({}, cfg, '/r', quiet).rechecks, 1);
+  assert.equal(settings({ rechecks: '0' }, cfg, '/r', quiet).rechecks, 0);
+  assert.equal(settings({}, { ...cfg, rechecks: 3 }, '/r', quiet).rechecks, 3);
+  assert.throws(() => settings({ rechecks: 'x' }, cfg, '/r', quiet), /--rechecks must be a whole number of at least 0/);
+  assert.match(USAGE, /--rechecks N/);
 });
 
 test('prepare says where the brief is, why no agent is needed, or that it hunts for bugs', () => {

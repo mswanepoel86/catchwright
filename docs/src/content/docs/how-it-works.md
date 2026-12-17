@@ -137,6 +137,32 @@ Some mutants are equivalent: they change the code but not what it does, so no
 test can catch them. The agent is asked to name these and say why, rather than
 write a test that can't help.
 
+## Steadier scores
+
+A flaky test, or a machine that is slow for a moment, can make the same mutant
+caught on one run and missed on the next. When that mutant is one the new tests
+are credited with, or one they seem to have lost, the outcome rests on luck.
+
+So when it checks the new tests, Catchwright runs again just the mutants they
+are credited with catching: the ones the baseline missed and the new run caught.
+The rerun covers only their lines, so it costs a fraction of the first run. A
+mutant whose result changes is marked unsteady, left out of the score, and
+counted in the report, which points at a flaky test.
+
+A mutant the existing tests caught on the baseline and miss once the new tests
+are added needs no rerun. The same existing tests ran both times, so they already
+disagree with themselves, and it is left out the same way.
+
+Timeouts are not rerun on their own. Most are real hangs, where the planted bug
+makes the code loop forever, and a rerun would wait out the whole limit again.
+The baseline is not rerun either, so a mutant the existing tests caught there by
+chance is never shown to the agent.
+
+One recheck is the default. `--rechecks 2` makes a flaky mutant more likely to
+show itself, at the cost of another short run; `--rechecks 0` turns it off. A
+recheck can only show that a result moves. A test that fails one time in ten
+can still agree with itself twice.
+
 ## The standard
 
 The agent works to a written standard of clauses, each with a reason, a check

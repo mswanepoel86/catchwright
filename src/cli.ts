@@ -8,7 +8,7 @@ import { judge, worthChallenging } from './challenge.js';
 import type { Kind } from './types.js';
 import { loadConfig, type Config } from './config.js';
 import { changedHunks, changedLines } from './git.js';
-import { contextFor, mutateChange, nothingToDo, prepare, readPlan, type Plan, type Settings } from './plan.js';
+import { contextFor, mutateSteady, nothingToDo, prepare, readPlan, type Plan, type Settings } from './plan.js';
 import type { Report } from './report.js';
 import { archiveRound, nextRound, run, writeReport } from './run.js';
 import { percent, score } from './score.js';
@@ -40,6 +40,8 @@ Options:
   --no-undo         skip undoing each changed region as a planted bug
   --no-hunt         when the existing tests already catch every mutant, stop
                     there instead of briefing the agent to look for real bugs
+  --rechecks N      rerun the mutants the new tests are credited with N more
+                    times and leave out any that change (default 1; 0 turns it off)
   --out DIR         run directory (default .catchwright/runs/<time>)
   --root DIR        project root (default: current directory)
   -h, --help        this text
@@ -58,6 +60,7 @@ const OPTIONS = {
   prune: { type: 'boolean' },
   'no-challenge': { type: 'boolean' },
   'no-undo': { type: 'boolean' },
+  rechecks: { type: 'string' },
   'no-hunt': { type: 'boolean' },
   out: { type: 'string' },
   root: { type: 'string' },
@@ -74,6 +77,13 @@ function parse(args: string[]): { values: { [K in keyof typeof OPTIONS]?: (typeo
   } catch (e) {
     throw new UsageError((e as Error).message);
   }
+}
+
+function rechecks(v: string | undefined, fallback: number): number {
+  if (v === undefined) return fallback;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0) throw new UsageError('--rechecks must be a whole number of at least 0');
+  return n;
 }
 
 function count(v: string | undefined, fallback: number, name: string): number {
@@ -100,6 +110,7 @@ export function settings(v: Values, cfg: Config, root: string, log: (m: string) 
     undo: v['no-undo'] ? false : cfg.undo,
     undoLimit: cfg.undoLimit,
     hunt: v['no-hunt'] ? false : cfg.hunt,
+    rechecks: rechecks(v.rechecks, cfg.rechecks),
     outDir: resolve(v.out ?? join(root, '.catchwright', 'runs', stamp())),
     log,
   };
@@ -140,8 +151,9 @@ async function scoreOnly(s: Settings, print: (t: string) => void): Promise<void>
   const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [a, changed] of byAdapter) {
     const hunks = undoable(a, all).filter((h) => changed.has(h.file));
-    const sc = score((await mutateChange(a, contextFor(s, a.lang), { changed: [...changed], hunks }, s.undoLimit)).mutants);
-    print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})`);
+    const sc = score((await mutateSteady(a, contextFor(s, a.lang), { changed: [...changed], hunks }, s.undoLimit, s.rechecks)).mutants);
+    const shaky = sc.unsteady > 0 ? `; ${sc.unsteady} more gave a different result when run again and are left out` : '';
+    print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})${shaky}`);
   }
 }
 

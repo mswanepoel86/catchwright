@@ -18,6 +18,7 @@ Everything has a default; `.catchwright.json` at the project root is optional.
   "undo": true,
   "undoLimit": 20,
   "hunt": true,
+  "rechecks": 1,
   "timeoutMinutes": 30,
   "agentTimeoutMinutes": 30,
   "languages": {
@@ -41,6 +42,7 @@ Everything has a default; `.catchwright.json` at the project root is optional.
 | `undo` | also undo each changed region, back to its old code, and check a test notices | true |
 | `undoLimit` | the most regions undone per language | 20 |
 | `hunt` | when the existing tests already catch every mutant, still brief the agent to look for real bugs | true |
+| `rechecks` | extra runs for the mutants the new tests are credited with; any whose result changes is left out (0 turns it off) | 1 |
 | `timeoutMinutes` | limit for one test or mutation run | 30 |
 | `agentTimeoutMinutes` | limit for the agent | 30 |
 | `languages.<lang>.test` | replaces the test runner; file paths are appended | |
@@ -82,7 +84,7 @@ catchwright doctor   which languages and tools are ready
 ```
 
 Options: `--base`, `--head`, `--issue FILE`, `--agent`, `--model`, `--runs`,
-`--kind unit|integration`, `--rounds`, `--prune`, `--no-challenge`, `--no-undo`, `--no-hunt`, `--out DIR`, `--root DIR`. Exit code 0 when the run
+`--kind unit|integration`, `--rounds`, `--prune`, `--no-challenge`, `--no-undo`, `--no-hunt`, `--rechecks N`, `--out DIR`, `--root DIR`. Exit code 0 when the run
 finished (whatever it kept), 1 on an error, 2 on bad usage.
 
 ## Integration tests

@@ -23,6 +23,8 @@ export interface Config {
   undoLimit: number;
   /** When the existing tests already catch every mutant, still brief the agent to look for real bugs. */
   hunt: boolean;
+  /** Extra runs for the results that decide the outcome; 0 turns them off. */
+  rechecks: number;
   timeoutMinutes: number;
   agentTimeoutMinutes: number;
   languages: Overrides;
@@ -39,6 +41,7 @@ export const DEFAULTS: Config = {
   undo: true,
   undoLimit: 20,
   hunt: true,
+  rechecks: 1,
   timeoutMinutes: 30,
   agentTimeoutMinutes: 30,
   languages: {},
@@ -58,6 +61,12 @@ function argv(v: unknown, where: string): string[] | undefined {
 function positive(v: unknown, where: string, fallback: number): number {
   if (v === undefined) return fallback;
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new Error(`.catchwright.json: ${where} must be a whole number of at least 1`);
+  return v;
+}
+
+function whole(v: unknown, where: string, fallback: number): number {
+  if (v === undefined) return fallback;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new Error(`.catchwright.json: ${where} must be a whole number of at least 0`);
   return v;
 }
 
@@ -102,6 +111,7 @@ export function parseConfig(text: string): Config {
     undo: flag(o['undo'], 'undo'),
     hunt: flag(o['hunt'], 'hunt'),
     undoLimit: positive(o['undoLimit'], 'undoLimit', DEFAULTS.undoLimit),
+    rechecks: whole(o['rechecks'], 'rechecks', DEFAULTS.rechecks),
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),
     agentTimeoutMinutes: positive(o['agentTimeoutMinutes'], 'agentTimeoutMinutes', DEFAULTS.agentTimeoutMinutes),
     languages: languages(o['languages']),

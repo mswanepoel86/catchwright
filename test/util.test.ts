@@ -37,8 +37,8 @@ test('failureDetail puts the lines that name the file before the end of the log'
 });
 
 test('scoreText names unbuildable mutants instead of reporting 0 of 0', () => {
-  assert.equal(scoreText({ caught: 3, missed: 2, errors: 0, total: 5, ratio: 0.6 }), '3 of 5 mutants');
-  assert.equal(scoreText({ caught: 0, missed: 0, errors: 51, total: 51, ratio: undefined }), "0 of 0 mutants; 51 more couldn't be built or run");
+  assert.equal(scoreText({ caught: 3, missed: 2, errors: 0, unsteady: 0, total: 5, ratio: 0.6 }), '3 of 5 mutants');
+  assert.equal(scoreText({ caught: 0, missed: 0, errors: 51, unsteady: 0, total: 51, ratio: undefined }), "0 of 0 mutants; 51 more couldn't be built or run");
 });
 
 test('commandRefused says the tests were never judged and how to fix the command', () => {

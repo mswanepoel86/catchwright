@@ -8,6 +8,7 @@ import { tailLines, exec } from './exec.js';
 import { changedHunks, changedLines, diffText, headSha, snapshot } from './git.js';
 import { buildPrompt } from './prompt.js';
 import { score, scoreText } from './score.js';
+import { RECHECKS, scope, settle, unsure } from './steady.js';
 import { loadStandards, renderStandards } from './standards.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, Equivalent, Kind, Lang, Mutant, MutationRun } from './types.js';
 import { undoable, undoMutants, type Hunk } from './undo.js';
@@ -36,6 +37,8 @@ export interface Settings {
   undoLimit?: number;
   /** When the existing tests already catch every mutant, brief the agent to hunt for real bugs (default on). */
   hunt?: boolean;
+  /** Extra runs for the results that decide the outcome; a result that changes is left out (default 1, 0 turns it off). */
+  rechecks?: number;
   /** The language adapters to use; all of them unless a test passes its own. */
   adapters?: readonly Adapter[];
 }
@@ -64,6 +67,8 @@ export interface Plan {
   overrides: Overrides;
   /** The most changed regions to undo per language. */
   undoLimit?: number;
+  /** Extra runs for the results that decide the outcome; older plans have none and mean the default. */
+  rechecks?: number;
   langs: LangPlan[];
   /** Changed files in a language no adapter could handle in this project. */
   skipped: string[];
@@ -123,6 +128,32 @@ export async function mutateChange(
 }
 
 /**
+ * mutateChange, then the results that decide the outcome run again `rechecks` times:
+ * a mutant whose result changes is marked unsteady and left out of the score.
+ */
+export async function mutateSteady(
+  adapter: Adapter,
+  ctx: AdapterContext,
+  l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs'> & { before?: MutationRun },
+  limit = UNDO_LIMIT,
+  rechecks = RECHECKS,
+): Promise<MutationRun> {
+  const run = await mutateChange(adapter, ctx, l, limit);
+  if (rechecks < 1) return run;
+  const ids = unsure(l.before, run);
+  const reruns: MutationRun[] = [];
+  if (ids.size > 0) {
+    const part = scope(run.mutants, ids, l.hunks ?? []);
+    ctx.log(`running ${ids.size} result(s) that decide the score again`);
+    for (let i = 0; i < rechecks; i++) reruns.push(await mutateChange(adapter, ctx, { ...l, ...part }, limit));
+  }
+  const steady = settle(run, reruns, ids, l.before);
+  const flipped = steady.mutants.filter((m) => m.status === 'unsteady').length;
+  if (flipped > 0) ctx.log(`${flipped} mutant(s) gave a different result when run again; they are left out of the score`);
+  return steady;
+}
+
+/**
  * An undo that built and survived before the new tests, and no longer builds with them, is caught:
  * the new tests can't even compile without the change.
  */
@@ -148,7 +179,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
     s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
     const hunks = undoable(adapter, all).filter((h) => changed.has(h.file));
     const l = { changed: [...changed], hunks, suiteMs };
-    const before = await mutateChange(adapter, ctx, l, s.undoLimit);
+    const before = await mutateSteady(adapter, ctx, l, s.undoLimit, s.rechecks);
     const sc = score(before.mutants);
     s.log(`${adapter.lang}: existing tests catch ${scoreText(sc)} (${before.ms} ms)`);
     langs.push({ lang: adapter.lang, ...l, before });
@@ -212,6 +243,7 @@ export async function prepare(s: Settings): Promise<Plan> {
     timeoutMs: s.timeoutMs,
     overrides: s.overrides,
     undoLimit: s.undoLimit ?? UNDO_LIMIT,
+    rechecks: s.rechecks ?? RECHECKS,
     langs,
     skipped,
     snapshot: [...(await snapshot(root))],

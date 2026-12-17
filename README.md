@@ -32,6 +32,10 @@ real bugs in the change instead. On five such past changes, it found the bug
 upstream later fixed in four, again each with a test that fails before the fix
 and passes after it.
 
+The mutants the new tests are credited with are run once more, and any whose
+result changes is left out of the score, so a flaky test is far less likely to
+add or take away credit.
+
 ```sh
 npx catchwright doctor            # which languages and tools are ready
 npx catchwright run --base main   # write, check and keep tests for this branch
