@@ -33,19 +33,19 @@ test('scope: only the lines and undone regions that hold the mutants', () => {
   assert.deepEqual(scope([m('undo:*', 'killed', { mutator: 'ChangeUndone' })], new Set(['undo:*']), [h1, h2]).hunks, [h1, h2]);
 });
 
-test('settle: a result that changes side, or that no rerun confirms, is unsteady and left out of the score', () => {
+test('settle: a result that changes side, or that any rerun fails to confirm, is unsteady and left out of the score', () => {
   const first = run(m('a', 'killed'), m('b', 'timeout'), m('c', 'killed'), m('d', 'survived'), m('e', 'killed'), m('f', 'killed'));
   const again = run(m('a', 'survived'), m('b', 'timeout'), m('c', 'error'), m('d', 'survived'), m('f', 'killed'));
-  const twice = run(m('c', 'error'), m('e', 'killed'));
+  const twice = run(m('b', 'timeout'), m('c', 'error'), m('e', 'killed'), m('f', 'killed'));
   const out = settle(first, [again, twice], new Set(['a', 'b', 'c', 'e', 'f']));
-  // a flips; c is never confirmed (both reruns errored); e is confirmed by the second rerun.
-  assert.deepEqual(out.mutants.map((x) => x.status), ['unsteady', 'timeout', 'unsteady', 'survived', 'killed', 'killed']);
+  // a flips; c errored on both reruns; e was missing on the first rerun; f was confirmed by both.
+  assert.deepEqual(out.mutants.map((x) => x.status), ['unsteady', 'timeout', 'unsteady', 'survived', 'unsteady', 'killed']);
   assert.equal(out.mutants[0]?.was, 'killed');
   assert.equal(out.ms, 30);
   const sc = score(out.mutants);
-  assert.deepEqual([sc.caught, sc.missed, sc.errors, sc.unsteady], [3, 1, 0, 2]);
-  assert.equal(scoreText(sc), '3 of 4 mutants; 2 gave a different result when run again');
-  assert.equal(scoreText({ ...sc, errors: 2 }), "3 of 4 mutants; 2 more couldn't be built or run; 2 gave a different result when run again");
+  assert.deepEqual([sc.caught, sc.missed, sc.errors, sc.unsteady], [2, 1, 0, 3]);
+  assert.equal(scoreText(sc), '2 of 3 mutants; 3 gave a different result when run again');
+  assert.equal(scoreText({ ...sc, errors: 2 }), "2 of 3 mutants; 2 more couldn't be built or run; 3 gave a different result when run again");
 });
 
 test('settle: a mutant the old tests caught and now miss is unsteady without a rerun', () => {

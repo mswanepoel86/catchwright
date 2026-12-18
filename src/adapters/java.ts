@@ -580,7 +580,9 @@ async function mutateModule(ctx: AdapterContext, mod: string, changed: ChangedLi
   const r = await exec({ ...cmd, cwd: modDir, env: { CATCHWRIGHT_PIT_LINES: linesFile }, timeoutMs: ctx.timeoutMs });
   const xml = readText(join(plan.reportDir, 'mutations.xml'));
   if (r.timedOut) throw new Error(`java: PIT timed out after ${ctx.timeoutMs} ms on ${mod}`);
-  if (xml === undefined) throw new Error(`java: PIT failed on ${mod} (exit ${r.code})\n${tailLines(r)}`);
+  if (r.code !== 0 || xml === undefined || !/<\/mutations>|<mutations\b[^>]*\/>/.test(xml)) {
+    throw new Error(`java: PIT failed on ${mod} (exit ${r.code})\n${tailLines(r)}`);
+  }
   const keys = new Map(sources.map((s) => [pitSourceKey(s.pkg ? `${s.pkg}.X` : 'X', NAME.base(s.file)), s.file]));
   return toMutants(parsePitXml(xml), keys);
 }

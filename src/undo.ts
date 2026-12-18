@@ -204,11 +204,11 @@ async function undoSet(adapter: Adapter, ctx: AdapterContext, cmd: Cmd, set: Hun
   if (skipSame && files.every((f) => adapter.sameRuntime?.(ctx.root, f, olds.get(f) as string, texts.get(f) as string))) return undefined;
   const gone = new Set(set.filter((h) => h.created).map((h) => h.file));
   const kept = keep(ctx.root, files);
-  for (const [f, text] of olds) {
-    if (gone.has(f) && text.trim() === '') rmSync(join(ctx.root, f));
-    else writeFileSync(join(ctx.root, f), text);
-  }
   try {
+    for (const [f, text] of olds) {
+      if (gone.has(f) && text.trim() === '') rmSync(join(ctx.root, f));
+      else writeFileSync(join(ctx.root, f), text);
+    }
     return judge(adapter, await exec(cmd));
   } finally {
     kept.restore();

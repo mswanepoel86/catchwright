@@ -7,6 +7,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ranges } from '../diff.js';
 import { exec, tailLines } from '../exec.js';
+import { keep, onStop } from '../guard.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, ExecResult, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
 import { NAME, has, onChangedLines, readJson, readText, toolCheck, withOverride } from './util.js';
 
@@ -425,32 +426,25 @@ export function healRegistrations(root: string): void {
   }
 }
 
-function applyRegistrations(root: string, regs: Registration[]): () => void {
+function applyRegistrations(root: string, regs: Registration[]): void {
   for (const reg of regs) {
     const path = join(root, reg.manifest);
     writeFileSync(path, stripRegistration(readText(path) ?? '') + registrationBlock(reg.targets));
   }
-  // Stripping (rather than writing back a saved copy) keeps any edit made meanwhile.
-  return () => {
-    for (const reg of regs) {
-      const path = join(root, reg.manifest);
-      const text = readText(path);
-      if (text !== undefined && text.includes(REG_MARK)) writeFileSync(path, stripRegistration(text));
-    }
-  };
 }
 
 /** Runs `fn` with the registrations in place, and always takes them out again. */
 export async function withRegistrations<T>(root: string, regs: Registration[], waitMs: number, fn: () => Promise<T>): Promise<T> {
   if (regs.length === 0) return fn();
   await acquireLock(root, waitMs);
-  const undo = applyRegistrations(root, regs);
-  process.once('exit', undo);
+  const kept = keep(root, regs.map((r) => r.manifest));
+  const releaseLock = onStop(() => rmSync(lockDir(root), { recursive: true, force: true }));
   try {
+    applyRegistrations(root, regs);
     return await fn();
   } finally {
-    undo();
-    process.off('exit', undo);
+    kept.restore();
+    releaseLock();
     rmSync(lockDir(root), { recursive: true, force: true });
   }
 }
@@ -496,24 +490,18 @@ function runInherited(argv: string[], cwd: string, timeoutMs: number): Promise<n
   const [program, ...args] = argv;
   if (!program) return Promise.resolve(1);
   return new Promise((done) => {
-    const child = spawn(program, args, { cwd, stdio: 'inherit', env: { ...process.env, ...NO_COLOR } });
+    const child = spawn(program, args, { cwd, stdio: 'inherit', env: { ...process.env, ...NO_COLOR }, detached: process.platform !== 'win32' });
     let stopping = false;
-    // Signalling our own group signals us too: act on the first one only.
     const stop = (): void => {
       if (stopping) return;
       stopping = true;
       stopGroup(child.pid);
     };
     const timer = setTimeout(stop, timeoutMs);
-    process.on('SIGTERM', stop);
-    process.on('SIGINT', stop);
+    const release = onStop(stop);
     const finish = (code: number): void => {
       clearTimeout(timer);
-      // After a stop our own SIGTERM may still be on its way; keep ignoring it so the cleanup runs.
-      if (!stopping) {
-        process.off('SIGTERM', stop);
-        process.off('SIGINT', stop);
-      }
+      release();
       done(code);
     };
     child.on('error', () => finish(127));
@@ -521,12 +509,17 @@ function runInherited(argv: string[], cwd: string, timeoutMs: number): Promise<n
   });
 }
 
-/** Stops cargo and the test binaries it started; this process ignores the signal it sends its own group. */
+/** Stops cargo and the test binaries it started. */
 function stopGroup(childPid: number | undefined): void {
+  if (childPid === undefined) return;
   try {
-    process.kill(-process.pid, 'SIGTERM');
+    process.kill(process.platform === 'win32' ? childPid : -childPid, 'SIGTERM');
   } catch {
-    if (childPid !== undefined) process.kill(childPid, 'SIGTERM');
+    try {
+      process.kill(childPid, 'SIGTERM');
+    } catch {
+      // Already gone.
+    }
   }
 }
 
@@ -673,10 +666,15 @@ export function describe(m: RawMutant): string | undefined {
 /** Removes Cargo.lock / mutants.out if this run created them, so the tree ends as it began. */
 async function keepTreeClean<T>(root: string, fn: () => Promise<T>): Promise<T> {
   const watched = ['Cargo.lock', 'mutants.out', 'mutants.out.old'].filter((f) => !has(root, f));
+  const clean = (): void => {
+    for (const f of watched) rmSync(join(root, f), { recursive: true, force: true });
+  };
+  const release = onStop(clean);
   try {
     return await fn();
   } finally {
-    for (const f of watched) rmSync(join(root, f), { recursive: true, force: true });
+    release();
+    clean();
   }
 }
 

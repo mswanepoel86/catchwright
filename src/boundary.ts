@@ -522,9 +522,9 @@ export async function callMutants(adapter: Adapter, ctx: AdapterContext, opts: C
     const path = join(ctx.root, e.file);
     const text = readFileSync(path, 'utf8');
     const kept = keep(ctx.root, [e.file]);
-    writeFileSync(path, text.slice(0, e.from) + e.text + text.slice(e.to));
     let status: MutantStatus;
     try {
+      writeFileSync(path, text.slice(0, e.from) + e.text + text.slice(e.to));
       status = judge(adapter, await exec(cmd));
     } finally {
       kept.restore();

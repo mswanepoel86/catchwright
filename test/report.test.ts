@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clip, headline, toMarkdown, type Report } from '../src/report.js';
+import { CALL_DROPPED } from '../src/boundary.js';
+import { callLines, challengeLines, clip, headline, toMarkdown, undoLines, type Report } from '../src/report.js';
+import { UNDO_MUTATOR } from '../src/undo.js';
 import type { Mutant } from '../src/types.js';
 import type { Verdict } from '../src/verify.js';
 
@@ -64,4 +66,28 @@ test('mutants that changed when run again are named and left out of the score', 
   const two = { ...one, langs: [{ ...one.langs[0]!, before: { ...one.langs[0]!.before, mutants: [...one.langs[0]!.before.mutants, mut(6, 'unsteady')] } }] };
   assert.match(toMarkdown(report(two)), /2 mutants gave a different result when run again.* They are left out of the score\./);
   assert.doesNotMatch(toMarkdown(report(all)), /different result when run again/);
+});
+
+test('undoLines and callLines leave unsteady mutants out of their denominators', () => {
+  const undo = (id: string, status: Mutant['status']): Mutant => ({ id, file: 'a.go', line: 1, mutator: UNDO_MUTATOR, status });
+  const call = (id: string, status: Mutant['status']): Mutant => ({ id, file: 'a.go', line: 2, mutator: CALL_DROPPED, status });
+  const v = verdict({
+    langs: [
+      {
+        lang: 'go',
+        before: { tool: 't', ms: 0, mutants: [undo('u1', 'survived'), undo('u2', 'unsteady'), call('c1', 'survived'), call('c2', 'unsteady')] },
+        after: { tool: 't', ms: 0, mutants: [undo('u1', 'killed'), undo('u2', 'unsteady'), call('c1', 'killed'), call('c2', 'unsteady')] },
+        newlyCaught: ['u1', 'c1'],
+        lost: [],
+      },
+    ],
+  });
+  assert.match(undoLines(v).join('\n'), /noticed 0 of 1 before and 1 of 1 after/);
+  assert.match(callLines(v).join('\n'), /noticed 0 of 1 before and 1 of 1 after/);
+});
+
+test('challengeLines notes when a manual challenger made no claim without inventing an exit code', () => {
+  const lines = challengeLines({ claims: 1, covered: ['a.go:2'], refuted: [], upheld: ['a.go:2'], challenger: { claims: 0 } }).join('\n');
+  assert.match(lines, /The second agent made no claim of its own, so only the first agent says they can't be caught/);
+  assert.doesNotMatch(lines, /exited with/);
 });

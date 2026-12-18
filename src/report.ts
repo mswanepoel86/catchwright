@@ -39,7 +39,7 @@ export function challengeLines(c: ChallengeResult): string[] {
   const wrong = c.refuted.length;
   const said = `The agent said ${c.covered.length} surviving mutant(s) can't be caught. A second agent tried to catch them:`;
   const ch = c.challenger;
-  const quiet = ch && (ch.timedOut ? 'timed out' : ch.exit !== 0 ? `exited with ${ch.exit}` : ch.claims === 0 ? 'made no claim of its own' : undefined);
+  const quiet = ch && (ch.timedOut ? 'timed out' : ch.exit !== undefined && ch.exit !== 0 ? `exited with ${ch.exit}` : ch.claims === 0 ? 'made no claim of its own' : undefined);
   const still = quiet
     ? `- ${c.upheld.length} are still missed. The second agent ${quiet}, so only the first agent says they can't be caught. Still unchecked: read the reasons below.`
     : `- ${c.upheld.length} are still missed; both agents now say they can't be caught. Still unchecked: read the reasons below.`;
@@ -102,7 +102,7 @@ export function headline(v: Verdict, hunt = false): string {
 
 /** How many undone changes the tests notice, before and after; nothing when none were undone. */
 export function undoLines(v: Verdict): string[] {
-  const of = (ms: Mutant[]): Mutant[] => ms.filter((m) => m.mutator === UNDO_MUTATOR && m.status !== 'error');
+  const of = (ms: Mutant[]): Mutant[] => ms.filter((m) => m.mutator === UNDO_MUTATOR && m.status !== 'error' && m.status !== 'unsteady');
   const before = v.langs.flatMap((l) => of(l.before.mutants));
   if (before.length === 0) return [];
   const after = v.langs.flatMap((l) => of(l.after.mutants));
@@ -112,7 +112,7 @@ export function undoLines(v: Verdict): string[] {
 
 /** How many broken calls into other code the tests notice, before and after; nothing when none were planted. */
 export function callLines(v: Verdict): string[] {
-  const of = (ms: Mutant[]): Mutant[] => ms.filter((m) => isBoundary(m) && m.status !== 'error');
+  const of = (ms: Mutant[]): Mutant[] => ms.filter((m) => isBoundary(m) && m.status !== 'error' && m.status !== 'unsteady');
   const before = v.langs.flatMap((l) => of(l.before.mutants));
   if (before.length === 0) return [];
   const after = v.langs.flatMap((l) => of(l.after.mutants));

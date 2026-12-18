@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from '../src/exec.js';
+import { restoreStranded, stranded } from '../src/guard.js';
 import type { AdapterContext, ChangedLines } from '../src/types.js';
 import {
   REG_MARK,
@@ -210,6 +212,48 @@ test('the wrapper registers, runs the command, unregisters and passes the exit c
   assert.equal(r.code, 3, r.stderr);
   assert.equal(readFileSync(manifest, 'utf8'), before);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('runWrapped restores Cargo.toml on SIGTERM and journals it for restore after SIGKILL', { skip: process.platform === 'win32' }, async () => {
+  const root = copy(WS);
+  try {
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+    const manifest = join(root, 'crates/a/Cargo.toml');
+    const before = readFileSync(manifest, 'utf8');
+    const regs = registrationsForFiles(root, ['crates/a/tests/new_hours.rs']);
+    const readyFile = join(root, 'ready');
+    const hold = [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(readyFile)}, '1'); setTimeout(() => {}, 30000);`];
+
+    const start = (): ReturnType<typeof spawn> => {
+      rmSync(readyFile, { force: true });
+      const [program, ...args] = wrapperArgv({ root, argv: hold, regs, timeoutMs: 30_000 });
+      return spawn(program!, args, { cwd: root, stdio: 'ignore' });
+    };
+    const waitReady = async (): Promise<void> => {
+      for (let i = 0; i < 200 && !existsSync(readyFile); i++) await new Promise((r) => setTimeout(r, 25));
+      assert.ok(existsSync(readyFile));
+    };
+    const done = (child: ReturnType<typeof spawn>): Promise<void> => new Promise((r) => child.on('close', () => r()));
+
+    const term = start();
+    await waitReady();
+    assert.ok(readFileSync(manifest, 'utf8').includes(REG_MARK));
+    term.kill('SIGTERM');
+    await done(term);
+    assert.equal(readFileSync(manifest, 'utf8'), before);
+    assert.deepEqual(stranded(root), []);
+
+    const killed = start();
+    await waitReady();
+    killed.kill('SIGKILL');
+    await done(killed);
+    assert.ok(readFileSync(manifest, 'utf8').includes(REG_MARK));
+    assert.deepEqual(stranded(root), ['crates/a/Cargo.toml']);
+    assert.deepEqual(restoreStranded(root), ['crates/a/Cargo.toml']);
+    assert.equal(readFileSync(manifest, 'utf8'), before);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('the wrapper stops a command that runs past its limit and still restores the manifest', async () => {

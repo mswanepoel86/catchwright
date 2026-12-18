@@ -407,3 +407,36 @@ test('verify refuses when HEAD moved since prepare, and keeps its own files when
     cleanup();
   }
 });
+
+test('confirmBaseline rechecks newly caught boundary call mutants against the old tests alone', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    write(root, 'src/a.js', 'export function f() {\n  helper(1, 2);\n}\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'call');
+    const out = join(root, '.catchwright', 'runs', 'call-recheck');
+    const adapter = fakeAdapter({
+      testCommand: (ctx) => ({
+        argv: [process.execPath, '-e', "const fs = require('fs'); process.exit(fs.readFileSync('src/a.js', 'utf8').includes('helper(1, 2)') ? 0 : 1);"],
+        cwd: ctx.root,
+        timeoutMs: ctx.timeoutMs,
+      }),
+    });
+    const plan = await prepare({ ...settings(root, base, out, { undo: false }), calls: true, callLimit: 5, adapters: [adapter] });
+    const l = plan.langs[0];
+    assert.ok(l);
+    const callIds = l.before.mutants.filter((m) => m.id.startsWith('call:')).map((m) => m.id);
+    assert.ok(callIds.length > 0, 'expected at least one boundary call mutant');
+    // Pretend the old tests missed the call mutant by chance in the baseline.
+    l.before = { ...l.before, mutants: l.before.mutants.map((m) => (m.id.startsWith('call:') ? { ...m, status: 'survived' as const } : m)) };
+    write(root, 'test/new.test.js', 'kills src/a.js:2\n');
+    const v = await verify(plan, { outDir: out, prune: false, log: quiet, adapters: [adapter] });
+    const lang = v.langs[0];
+    assert.ok(lang);
+    assert.deepEqual(v.kept, ['test/new.test.js']);
+    assert.deepEqual(lang.newlyCaught, ['src/a.js:2']);
+    for (const id of callIds) assert.equal(lang.after.mutants.find((m) => m.id === id)?.status, 'unsteady');
+  } finally {
+    cleanup();
+  }
+});

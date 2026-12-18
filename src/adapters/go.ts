@@ -190,7 +190,7 @@ const STATUS: Record<string, MutantStatus> = {
   LIVED: 'survived',
   'NOT COVERED': 'no_coverage',
   'TIMED OUT': 'timeout',
-  'RUN TIMED OUT': 'timeout',
+  'RUN TIMED OUT': 'error',
   'NOT VIABLE': 'error',
   ERRORED: 'error',
 };

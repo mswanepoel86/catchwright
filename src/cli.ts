@@ -155,6 +155,7 @@ function agentKind(v: string | undefined, cfg: Config): AgentKind {
 
 /** 1 when a language found here is missing a tool, so a CI step can stop on it. */
 async function doctor(s: Settings, print: (t: string) => void): Promise<number> {
+  await requireTopLevel(s.root);
   let code = 0;
   for (const a of ADAPTERS) {
     if (!a.detect(s.root)) {
@@ -215,7 +216,9 @@ async function runAll(v: Values, cfg: Config, s: Settings): Promise<string> {
 async function verifyRun(outDir: string, prune: boolean, log: (t: string) => void): Promise<string> {
   const plan = readPlan(outDir);
   const verdict = await verify(plan, { outDir, prune, log });
-  const challenge = plan.claims ? judge(plan.claims, plan.langs.map((l) => l.before), verdict.langs.map((l) => l.after)) : undefined;
+  const challenge = plan.claims
+    ? { ...judge(plan.claims, plan.langs.map((l) => l.before), verdict.langs.map((l) => l.after)), challenger: { claims: verdict.notes.equivalent.length } }
+    : undefined;
   return writeReport(outDir, { plan, verdict, rounds: 1, ...(challenge ? { challenge } : {}), ...(plan.hunt && !plan.claims ? { hunt: true } : {}) });
 }
 
@@ -229,6 +232,7 @@ export function prepared(plan: Plan, outDir: string): string {
 
 /** Writes a challenge brief over the last verdict in the run directory, keeping the earlier round's files. */
 async function challengeBrief(s: Settings, plan: Plan): Promise<string> {
+  refuseIfStranded(plan.root);
   const reportPath = join(s.outDir, 'report.json');
   if (!existsSync(reportPath)) throw new UsageError('challenge needs a run directory that verify has checked (no report.json)');
   const { verdict } = JSON.parse(readFileSync(reportPath, 'utf8')) as Report;

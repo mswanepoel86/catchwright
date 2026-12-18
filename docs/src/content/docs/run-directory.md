@@ -32,7 +32,9 @@ Sections appear only when they have something to show.
 |---|---|
 | Headline | How many new files were kept and how many missed mutants they catch. Or why no agent was needed, or that the change can't be measured. |
 | Score table | Per language: mutants caught before, caught after, and newly caught. Undone regions count as mutants. |
+| How caught | Appears below the score table when any newly caught mutant was counted via a timeout or because the new tests stopped compiling with the change undone. |
 | Undone regions | How many changed regions the tests noticed when each was put back to its old code, before and after. |
+| Broken calls | Appears with `--calls`. How many broken calls into other code the tests noticed, before and after. |
 | Kept | Each kept file and how many runs it passed. |
 | Dropped | Each dropped file and why. A file that fails or breaks the suite comes with its output. |
 | Reverted | Existing files the agent changed, which were put back. |

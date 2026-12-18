@@ -74,7 +74,7 @@ export interface ChallengeResult {
   /** Covered mutants the round couldn't judge (an error, a flip on rerun, or not made). */
   unjudged?: string[];
   /** How the second agent ended, when known: its exit code, whether it timed out, and how many claims of its own it made. */
-  challenger?: { exit: number; timedOut: boolean; claims: number };
+  challenger?: { exit?: number; timedOut?: boolean; claims: number };
 }
 
 /** Scores a challenge round: which claimed mutants the new tests catch. */
