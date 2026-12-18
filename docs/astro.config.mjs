@@ -17,11 +17,28 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: repoUrl }],
       editLink: { baseUrl: `${repoUrl}/edit/main/${site.docsDir}/` },
       lastUpdated: true,
+      // Grouped by what the reader came to do: learn, finish a task, look something up, or
+      // understand why. Add a new page to the group that fits it.
       sidebar: [
-        { label: 'Start here', items: ['overview', 'getting-started', 'how-it-works'] },
-        { label: 'Reference', items: ['languages', 'configuration'] },
-        { label: 'Evidence', items: ['proof'] },
-        { label: 'Project', items: ['licensing', 'contributing'] },
+        { label: 'Start here', items: ['overview', 'getting-started'] },
+        {
+          label: 'Guides',
+          items: ['use-any-agent', 'integration-tests', 'add-your-own-standard', 'review-a-run', 'troubleshooting'],
+        },
+        {
+          label: 'Reference',
+          items: ['cli', 'configuration', 'languages', 'run-directory', 'standard', 'glossary'],
+        },
+        {
+          label: 'Explanation',
+          items: [
+            'how-it-works',
+            'limits',
+            'proof',
+            { label: 'Decisions', collapsed: true, items: [{ autogenerate: { directory: 'decisions' } }] },
+          ],
+        },
+        { label: 'Project', items: ['contributing', 'licensing'] },
       ],
     }),
   ],

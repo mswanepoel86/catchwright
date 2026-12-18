@@ -5,9 +5,9 @@ Instructions for anyone changing this repository, people and coding agents
 
 ## What it is
 
-Catchwright has an agent write unit tests for a change, and mutation testing
-on the changed lines decides which tests are kept. The README explains the
-commands; the docs site in `docs/` explains the rest.
+Catchwright has an agent write unit or integration tests for a change, and
+mutation testing on the changed lines decides which tests are kept. The README
+explains the commands; the docs site in `docs/` explains the rest.
 
 ## Commands
 
@@ -28,7 +28,8 @@ npm run check     # lint, workflow check, build, unit tests, coverage gates
 - `test/` unit tests. They need no language toolchains: adapters are tested
   against recorded tool output and small stand-in tools.
 - `docs/` the Astro Starlight site, published to GitHub Pages by
-  `.github/workflows/docs.yml` once the repository is public.
+  `.github/workflows/docs.yml` once the repository is public. Design decisions
+  are recorded in `docs/src/content/docs/decisions/`.
 
 ## Rules
 
@@ -55,6 +56,20 @@ npm run check     # lint, workflow check, build, unit tests, coverage gates
    `secrets` workflow scans every commit with gitleaks, `npm run lint` runs
    `scripts/check-workflows.mjs`, and the `.githooks/pre-commit` hook (set up
    by `npm install`) blocks a commit that adds one.
+
+## Docs
+
+10. **The code is the truth.** Check every command, option, key, default and
+    message you document against `src/`. A change that alters behaviour
+    updates the docs in the same pull request.
+11. **Keep the reference in step.** `cd docs && npm run build` fails when the
+    CLI or configuration reference misses an option or key, shows a wrong
+    default, or has a broken link. Fix the page; don't loosen the check.
+12. **Record design choices.** A change that makes or reverses a design choice
+    adds a record under `docs/src/content/docs/decisions/`.
+13. **Write plainly.** Short sentences, active voice, no dashes as punctuation,
+    no marketing words. Say what a thing does and what it costs. The
+    contributing page in the docs has the full guide.
 
 ## Commits
 

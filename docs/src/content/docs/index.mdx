@@ -3,39 +3,64 @@ title: Catchwright
 description: An agent writes unit or integration tests for your change, and mutation testing decides which ones you keep.
 template: splash
 hero:
-  tagline: Tests you can trust from an AI agent, proven by mutation testing, in five languages.
+  tagline: An AI agent writes tests for your change. Catchwright keeps only the ones that catch bugs your tests miss.
   actions:
-    - text: Start with Catchwright
-      link: overview/
+    - text: Run it on a branch
+      link: getting-started/
       icon: right-arrow
-    - text: See the proof
+    - text: See the evidence
       link: proof/
       variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-```
-$ npx catchwright run --base main
-1 new test file(s) catch 3 of the 3 mutant(s) the existing tests missed.
+Catchwright plants small bugs on the lines your branch changed and asks a coding agent you already
+use to write tests that catch them. A new test file stays only if it passes 10 runs out of 10,
+leaves your suite green, and catches a bug your existing tests missed. Everything else is removed,
+with the reason in the report.
+
+```text
+$ npx catchwright run --base origin/main
+...
+1 new test file(s) catch 2 of the 2 mutant(s) the existing tests missed.
 ```
 
+## Start with one task
+
 <CardGrid>
-  <Card title="Kept only if it catches a bug" icon="approve-check">
-    Catchwright plants small bugs on the lines your branch changed. A test the agent writes is kept
-    only if it catches one your existing tests missed, passes 10 runs out of 10 and leaves the
-    suite green.
+  <Card title="Add tests to a branch" icon="rocket">
+    Check your tools, score the tests you have, then let an agent add tests and keep the ones that
+    earn their place. [Getting started](getting-started/)
   </Card>
-  <Card title="Measured on real pull requests" icon="random">
-    On 28 merged pull requests, its kept tests caught 398 of 440 planted bugs, against 363 for the
-    authors' own tests. See [the proof](proof/).
+  <Card title="Measure the tests you have" icon="magnifier">
+    `catchwright score` reports how many planted bugs your existing tests catch on the changed
+    lines. No agent runs. [CLI reference](cli/#catchwright-score)
   </Card>
-  <Card title="Five languages, any agent" icon="seti:config">
-    TypeScript, Python, Java, Go and Rust, with Claude Code, GitHub Copilot CLI or your own command.
-    See [languages](languages/).
+  <Card title="Use the agent in your editor" icon="pencil">
+    `prepare` writes a brief, any agent works on it, and `verify` checks the result.
+    [Use any agent](use-any-agent/)
   </Card>
-  <Card title="Nothing leaves your machine" icon="seti:lock">
-    The agent runs on your own subscription or key, in your machine or CI. No service, no account,
-    no upload.
+  <Card title="Decide whether to trust it" icon="approve-check">
+    Read how it was tested on real merged pull requests in five languages, and what it can't do.
+    [The proof](proof/) and [Limits](limits/)
   </Card>
 </CardGrid>
+
+## Find a page
+
+| You want to | Read |
+|---|---|
+| Know what Catchwright is, who it suits and what it costs | [Overview](overview/) |
+| Run it for the first time | [Getting started](getting-started/) |
+| Look up a command or flag | [CLI reference](cli/) |
+| Change a default in `.catchwright.json` | [Configuration](configuration/) |
+| Check what your language supports | [Languages](languages/) |
+| Understand the report and the files a run leaves | [Report and run files](run-directory/) |
+| Fix an error | [Troubleshooting](troubleshooting/) |
+| Look up a term such as mutant or survivor | [Glossary](glossary/) |
+| Know why it works the way it does | [How it works](how-it-works/) and the [decision records](decisions/) |
+| Build or change Catchwright | [Contributing](contributing/) |
+
+The agent runs on your own subscription or key, on your machine or CI runner. Catchwright itself
+makes no network calls and has no service or account.

@@ -1,58 +1,78 @@
 # Catchwright
 
-An AI agent writes unit or integration tests for your change, and mutation
-testing decides which of them you keep.
+An AI agent writes unit or integration tests for your change, and mutation testing decides which
+of them you keep.
 
-Catchwright plants small bugs on the lines your branch changed, asks an agent
-(Claude Code, GitHub Copilot CLI or your own command) to write tests that catch
-them, then keeps only the new test files that:
+Catchwright plants small bugs on the lines your branch changed, asks a coding agent you already
+use (Claude Code, GitHub Copilot CLI or your own command) to write tests that catch them, then
+keeps only the new test files that:
 
 1. only add files, never change your code or existing tests,
 2. pass 10 runs out of 10,
 3. leave your full suite green, and
-4. together catch at least one bug your existing tests missed (with `--prune`,
-   each file must catch one the others don't).
+4. together catch at least one bug your existing tests missed (with `--prune`, each file must
+   catch one the others don't).
 
-Everything else is reverted, with the reason in the report. When the agent says
-a surviving bug can't be caught, a second agent tries to catch it anyway: on 7
-real changes, 16 of 31 such claims were wrong. Each changed region is also
-undone, back to its old code, as one more planted bug: if every test still
-passes, the change itself is untested. On 16 changes where the mutation tool
-found nothing left to do, that turned up 37 untested changes; the agent's tests
-caught 27 of them, the authors' 22.
+Everything else is removed, with the reason in the report. Catchwright never commits anything.
 
-When the code looks wrong against the issue, the agent writes one small test
-that states the right behaviour and fails. Catchwright runs it on its own, keeps
-it out of your suite and shows it to you with its output. Going back to six
-past changes that upstream later had to fix, the agent wrote such a test for
-three of them, each failing before the real fix and passing after it.
+## Who it is for
 
-When the existing tests already catch every planted bug, the agent hunts for
-real bugs in the change instead. On five such past changes, it found the bug
-upstream later fixed in four, again each with a test that fails before the fix
-and passes after it.
+Teams that review changes in TypeScript or JavaScript (StrykerJS), Python (cosmic-ray), Java with
+Maven (PIT), Go (Gremlins) or Rust (cargo-mutants), already have a passing test suite, and want an
+agent's tests checked by something other than the agent.
 
-The mutants the new tests are credited with are run once more, and any whose
-result changes is left out of the score, so a flaky test is far less likely to
-add or take away credit.
+## First run
+
+You need Node.js 20 or newer, your language's mutation tool, and `claude` or `copilot` signed in.
+Commit your change first, then from the project root:
 
 ```sh
 npx catchwright doctor            # which languages and tools are ready
-npx catchwright run --base main   # write, check and keep tests for this branch
-npx catchwright run --base main --kind integration   # tests across a real database, server or files
+npx catchwright score --base origin/main   # how many planted bugs your tests catch now
+npx catchwright run --base origin/main     # write, check and keep tests for this branch
 ```
 
-Supported in 0.1: TypeScript and JavaScript (StrykerJS), Python (cosmic-ray),
-Java with Maven (PIT), Go (Gremlins) and Rust (cargo-mutants).
+The kept test files are left in your working tree for you to review. The report and everything
+else go to `.catchwright/runs/<time>/`. The
+[getting started tutorial](https://mswanepoel86.github.io/catchwright/getting-started/) shows each
+step with its output.
 
-On 28 real merged pull requests, the agent's kept tests caught 398 of 440
-planted bugs against 363 for the authors' own tests, and did at least as well
-as the authors on every one. On 11 more changes with integration tests
-(SQLite, HTTP servers, files), the agent's tests caught 286 of 353 against
-217. See [the docs](https://mswanepoel86.github.io/catchwright/proof/) for the
-method and limits.
+## What else it checks
 
-The agent runs with your own subscription or key, in your own machine or CI.
-Catchwright sends nothing anywhere.
+- Each changed region is undone, back to its old code, as one more planted bug. If every test
+  still passes, the change itself is untested.
+- When the agent says a surviving bug can't be caught, a second agent tries to catch it anyway.
+- When the agent thinks the code is wrong, it writes one small test that fails. Catchwright runs
+  it alone, keeps it out of your suite and shows it to you with its output.
+- When the existing tests already catch every planted bug, the agent hunts for real bugs instead.
+- The planted bugs the new tests are credited with are run once more. Any whose result changes is
+  left out of the score.
+
+## Evidence
+
+On 28 real merged pull requests, the agent's kept tests caught 398 of 440 planted bugs against 363
+for the authors' own tests, and did at least as well as the authors on every one. On 11 more
+changes with integration tests (SQLite, HTTP servers, files), they caught 286 of 353 against 217.
+On 5 changes to seikika's Rust CLI and connector, they caught 56 of 57 against 53.
+[The proof](https://mswanepoel86.github.io/catchwright/proof/) gives the method, every later
+study and the limits of the evidence.
+
+## Cost and privacy
+
+A run executes your suite, your mutation tool and at least one agent session. In the first study a
+pull request took 3 to 10 minutes and 150k to 230k agent tokens. The agent runs on your own
+subscription or key, on your machine or CI runner. Catchwright itself makes no network calls and
+sends nothing anywhere.
+
+## Documentation
+
+- [Getting started](https://mswanepoel86.github.io/catchwright/getting-started/)
+- [CLI reference](https://mswanepoel86.github.io/catchwright/cli/) and
+  [configuration](https://mswanepoel86.github.io/catchwright/configuration/)
+- [Languages](https://mswanepoel86.github.io/catchwright/languages/) and
+  [limits](https://mswanepoel86.github.io/catchwright/limits/)
+- [Troubleshooting](https://mswanepoel86.github.io/catchwright/troubleshooting/)
+- [Contributing](https://mswanepoel86.github.io/catchwright/contributing/), with the rules in
+  [AGENTS.md](AGENTS.md) and the security policy in [SECURITY.md](SECURITY.md)
 
 MIT licence.

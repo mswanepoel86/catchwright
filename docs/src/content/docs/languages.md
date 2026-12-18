@@ -3,13 +3,30 @@ title: Languages
 description: What each language adapter supports in version 0.1, and its limits.
 ---
 
-Each adapter was checked against the proof run: on two real merged pull
-requests per language, it found the same mutants with the same verdicts.
+Catchwright supports five languages in version 0.1. For each one, an adapter knows how the project
+names and runs its tests, where new tests go, and how to run the language's usual mutation tool on
+the changed lines only. Run `npx catchwright doctor` to see which adapters find a project in your
+repository.
+
+| Language | Build or package tool | Test runner | Mutation tool |
+|---|---|---|---|
+| [TypeScript and JavaScript](#typescript-and-javascript-strykerjs) | npm, pnpm, Yarn, Bun | vitest, jest | StrykerJS |
+| [Python](#python-cosmic-ray) | a virtual environment or `python3` | pytest | cosmic-ray |
+| [Java](#java-pit-maven) | Maven | JUnit 4 and 5 | PIT |
+| [Go](#go-gremlins) | Go modules | go test | Gremlins |
+| [Rust](#rust-cargo-mutants) | Cargo | cargo test, cargo nextest | cargo-mutants |
+
+Each adapter was checked against the first study in [the proof](../proof/): on two real merged
+pull requests per language, it found the same mutants with the same verdicts.
+
+An adapter finds a project only from build files at the repository root. A changed file in a
+supported language without them is listed in the report as not checked.
 
 ## TypeScript and JavaScript (StrykerJS)
 
 - Files: `.js .jsx .mjs .cjs .ts .tsx .mts .cts`; runners vitest and jest.
-- Package managers: npm, pnpm, Yarn 1, Yarn 2+ (Plug'n'Play and node-modules).
+- Package managers: npm, pnpm, Yarn 1, Yarn 2 and later (Plug'n'Play and node-modules), and
+  Bun. Catchwright reads the `packageManager` field first, then the lock file.
 - Stryker runs on the changed line ranges plus five lines either side, and
   only mutants that touch a changed line count, so a property added inside a
   multi-line object is covered.
@@ -23,9 +40,15 @@ requests per language, it found the same mutants with the same verdicts.
   be reported as not caught when a test does catch it, because a test file that
   fails to load isn't counted as failing. Catchwright marks these in the brief
   and the report so nobody chases them.
-- Limits: Stryker must be a dev dependency of the project. Mocha, ava,
-  node:test, karma, `.vue` and `.svelte` aren't supported yet. Only the root
-  `package.json` is read.
+- Workspaces: in a pnpm, npm, Yarn or Bun workspace, Catchwright runs only the
+  tests of the packages the change touches, each from its own folder with its
+  own runner config, and runs StrykerJS once per package. Packages that need a
+  service to test are left out unless the change touches them. Packages that
+  depend on a touched package are not tested. New tests for a file go into that
+  file's own package. See [Workspaces](../configuration/#workspaces-in-typescript-projects).
+- Limits: there must be a `package.json` at the repository root, and StrykerJS
+  must be a dev dependency of the project. Mocha, ava, node:test, karma, `.vue`
+  and `.svelte` aren't supported yet.
 
 ## Python (cosmic-ray)
 
@@ -44,8 +67,8 @@ requests per language, it found the same mutants with the same verdicts.
 - PIT runs every test in the module, using its per-test coverage to pick the
   tests that reach each mutant, so integration tests in another package
   (`org.acme.integration`) count.
-- Limits: Gradle and TestNG aren't supported in 0.1. Builds whose full suite
-  needs packaged jars need a `suite` override.
+- Limits: Gradle and TestNG aren't supported in 0.1. A build whose full suite
+  needs packaged jars needs a `suite` entry in `.catchwright.json`.
 
 ## Go (Gremlins)
 
@@ -71,8 +94,8 @@ requests per language, it found the same mutants with the same verdicts.
   which can't run them.
 - Packages are selected as `name@version`, so a lock file that also holds a
   registry copy of the same crate doesn't make the command ambiguous.
-- Limits: default features only (override the commands for others). A
-  workspace in a subdirectory isn't detected.
+- Limits: default features only. Set the commands in `.catchwright.json` to
+  test other features. A workspace in a subdirectory isn't found.
 
 ## What no language can measure
 
@@ -82,7 +105,15 @@ a chain of calls may get no mutants at all. Catchwright then says the change
 can't be measured this way, rather than calling it well tested, and the tests
 for it need a review by hand.
 
-## Coming next
+## Planned
 
-C#, Kotlin, PHP, Ruby, C and C++, Swift, each with its usual mutation tool
-(Stryker.NET, PIT, Infection, mutant, Mull, Muter).
+These languages are planned, each with its usual mutation tool. None of them works in 0.1.
+
+| Language | Mutation tool |
+|---|---|
+| C# | Stryker.NET |
+| Kotlin | PIT |
+| PHP | Infection |
+| Ruby | mutant |
+| C and C++ | Mull |
+| Swift | Muter |

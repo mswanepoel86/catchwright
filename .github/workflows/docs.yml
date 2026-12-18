@@ -1,13 +1,14 @@
-# Builds the docs site on every change to it. On main, publishes it to GitHub Pages once the
+# Builds the docs site on every change to it, and to the CLI and config sources its reference
+# pages are checked against. On main, publishes it to GitHub Pages once the
 # repository is public (GitHub Pages can't serve a private repository on a free plan).
 # Reuse: copy docs/ and this file into another repository and edit docs/site.config.mjs.
 name: docs
 on:
   push:
     branches: [main]
-    paths: ['docs/**', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'src/cli.ts', 'src/config.ts', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'src/cli.ts', 'src/config.ts', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:

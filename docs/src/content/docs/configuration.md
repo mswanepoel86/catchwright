@@ -1,9 +1,16 @@
 ---
 title: Configuration
-description: The optional .catchwright.json file and command-line options.
+description: Every key in .catchwright.json, its type, default and what an invalid value does.
 ---
 
-Everything has a default; `.catchwright.json` at the project root is optional.
+Catchwright reads `.catchwright.json` from the project root, or from the directory given with
+`--root`. The file is optional and every key has a default. A [command-line option](../cli/#options)
+overrides the key of the same name for one run.
+
+This page describes version 0.1 and follows `src/config.ts`. The docs build fails when a key in
+the code is missing here.
+
+## Example
 
 ```json
 {
@@ -28,72 +35,84 @@ Everything has a default; `.catchwright.json` at the project root is optional.
 }
 ```
 
-| Key | Meaning | Default |
-|---|---|---|
-| `base` | the commit to compare against | `origin/main` |
-| `agent` | `claude`, `copilot` or `command` | `claude` |
-| `model` | passed to the agent CLI | the CLI's own |
-| `command` | for `command`: argv with `{prompt}`, `{root}`, `{dir}` | |
-| `runs` | runs per new test file | 10 |
-| `kind` | `unit`, or `integration` for tests through a real database, HTTP server, files or process | `unit` |
-| `rounds` | agent rounds, each aimed at what still survives | 1 |
-| `prune` | drop files that catch nothing the others don't | false |
-| `challenge` | after the rounds, a fresh agent tries to catch what the last one said can't be caught | true |
-| `undo` | also undo each changed region, back to its old code, and check a test notices | true |
-| `undoLimit` | the most regions undone per language | 20 |
-| `hunt` | when the existing tests already catch every mutant, still brief the agent to look for real bugs | true |
-| `rechecks` | extra runs for the mutants the new tests are credited with; any whose result changes is left out (0 turns it off) | 1 |
-| `timeoutMinutes` | limit for one test or mutation run | 30 |
-| `agentTimeoutMinutes` | limit for the agent | 30 |
-| `languages.<lang>.test` | replaces the test runner; file paths are appended | |
-| `languages.<lang>.suite` | replaces only the full-suite run | |
-| `languages.<lang>.mutate` | replaces the mutation tool's launcher | |
+## Keys
 
-Commands are lists of arguments and never go through a shell.
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `base` | string | `"origin/main"` | The git ref to compare against. |
+| `agent` | `"claude"`, `"copilot"` or `"command"` | `"claude"` | Which agent `run` drives. |
+| `model` | string | the agent's own default | Passed to the agent's command line tool as its model. |
+| `command` | list of strings | none | The agent's command when `agent` is `"command"`. See [Use any agent](../use-any-agent/#run-your-own-command). |
+| `runs` | whole number, 1 or more | `10` | How many times in a row each new test file must pass. |
+| `kind` | `"unit"` or `"integration"` | `"unit"` | The kind of test the brief asks for. |
+| `rounds` | whole number, 1 or more | `1` | Agent rounds in `run`, each aimed at what still survives. |
+| `prune` | boolean | `false` | Drops each kept file that catches nothing the others don't. |
+| `challenge` | boolean | `true` | After the rounds, a fresh agent tries to catch what the last one said can't be caught. |
+| `undo` | boolean | `true` | Undoes each changed region, back to its old code, as one more planted bug. |
+| `undoLimit` | whole number, 1 or more | `20` | The most regions undone per language in one mutation run. |
+| `hunt` | boolean | `true` | When the existing tests already catch every mutant, still briefs the agent to look for real bugs. |
+| `rechecks` | whole number, 0 or more | `1` | Extra runs of the mutants the new tests are credited with. A mutant whose result changes is left out. `0` turns this off. |
+| `timeoutMinutes` | whole number, 1 or more | `30` | The limit for one test run or one mutation tool run. |
+| `agentTimeoutMinutes` | whole number, 1 or more | `30` | The limit for one agent run. |
+| `languages` | object | `{}` | Commands that replace a language's own, by language. See below. |
+
+## Language commands
+
+`languages` takes one entry per language: `typescript`, `python`, `java`, `go` or `rust`. Each
+entry has up to three commands. Every command is a list of arguments. Catchwright runs it
+directly, never through a shell, so quotes, pipes and `&&` have no special meaning.
+
+| Key | Replaces | Notes |
+|---|---|---|
+| `languages.<lang>.test` | The test command. | Catchwright appends the test files or packages it wants to run. Without a `suite` entry, the full suite runs this command with nothing appended. |
+| `languages.<lang>.suite` | Only the full-suite run. | Use it when part of the suite can't run on this machine, for example tests that need the internet. It must pass before any change. |
+| `languages.<lang>.mutate` | The program that starts the mutation tool. | Catchwright still appends the arguments it needs, such as the changed lines and an output file. |
+
+Each command runs in the project root.
+
+### Workspaces in TypeScript projects
+
+In a workspace (pnpm, npm, Yarn or Bun), Catchwright runs only the tests of the workspace packages
+that the change touches. A package is the nearest folder above a changed file with its own
+`package.json`. Each package's tests run from that package's folder, with its own vitest or jest
+config, so a package that needs a service to test, such as an emulator or a database, is left
+out unless the change touches it.
+
+- The suite check runs every touched package. With pnpm this is
+  `pnpm --filter ./<package> ... exec vitest run --passWithNoTests`, with npm
+  `npm exec --workspace=<package> ... -- vitest run --passWithNoTests`. A touched package with no
+  tests passes.
+- StrykerJS runs once per touched package, from that package's folder.
+- A new test file runs from its own package's folder.
+- Catchwright runs everything from the root, as before, when a changed file sits outside every
+  package, when touched packages use different runners, or when a Yarn or Bun change touches
+  more than one package.
+- Packages that depend on a touched package are not tested. Your CI still runs them. To widen the
+  check, set `languages.typescript.suite`.
+
+A `languages.typescript.suite`, `test` or `mutate` entry always wins over this.
 
 ## Your own standard
 
-Add clauses to `.catchwright/standards.yaml`:
+The agent works to a written standard. Add clauses or replace advisory ones in
+`.catchwright/standards.yaml`. See [Add your own standard](../add-your-own-standard/) and the
+[standard reference](../standard/).
 
-```yaml
-clauses:
-  - id: ACME-FACTORIES
-    level: advisory
-    title: Build test data with our factories
-    statement: Use the builders in test/factories instead of literal objects.
-    why: Literal objects go stale when the schema changes.
-    check: Reviewer looks for object literals of domain types.
-    examples:
-      - situation: userFactory.build({ admin: true })
-        expect: pass
-        reason: Uses the factory.
-```
+## Invalid values
 
-A clause with the id of a built-in advisory clause replaces it. The four gates
-can't be replaced.
+Catchwright reads the file before it does anything else. These values stop the command with exit
+status 1 and a message that names the key:
 
-## Command line
+- `agent` or `kind` outside its allowed values.
+- `runs`, `rounds`, `undoLimit`, `timeoutMinutes` or `agentTimeoutMinutes` that isn't a whole
+  number of at least 1, or `rechecks` that isn't a whole number of at least 0.
+- `challenge`, `undo` or `hunt` that isn't `true` or `false`.
+- `command` or a language command that isn't a non-empty list of strings.
+- A language under `languages` other than the five above.
+- A file that isn't valid JSON.
 
-```text
-catchwright run      prepare, run the agent, verify, report
-catchwright prepare  write the agent's brief and stop
-catchwright verify   check what an agent wrote after prepare (--out DIR)
-catchwright challenge  after verify: brief a fresh agent on the "can't be caught" claims (--out DIR)
-catchwright score    mutation score of the existing tests on the changed lines
-catchwright doctor   which languages and tools are ready
-```
+Some values are ignored without a message, and the default applies:
 
-Options: `--base`, `--head`, `--issue FILE`, `--agent`, `--model`, `--runs`,
-`--kind unit|integration`, `--rounds`, `--prune`, `--no-challenge`, `--no-undo`, `--no-hunt`, `--rechecks N`, `--out DIR`, `--root DIR`. Exit code 0 when the run
-finished (whatever it kept), 1 on an error, 2 on bad usage.
-
-## Integration tests
-
-With `--kind integration` (or `"kind": "integration"`), the brief asks for tests
-that go through the real boundary the change crosses: the database engine the
-project tests against, an HTTP server the test starts on the loopback address,
-real files in a temporary directory, or a real child process. It asks the agent
-to use the project's own harness when there is one (a test server, a database
-fixture), to reach nothing beyond the machine, and to clean up. Everything else
-works the same way: the same gates, and the same mutation check on the changed
-lines decides what is kept.
+- `base` or `model` that isn't a string.
+- `prune` set to anything other than `true`.
+- Keys Catchwright doesn't know.

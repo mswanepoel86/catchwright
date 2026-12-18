@@ -1,15 +1,36 @@
 ---
 title: The proof
-description: How Catchwright's approach was tested before it was built, and how version 0.1 did on fresh changes.
+description: How Catchwright's approach was tested on real merged changes, what each study found, and the limits of that evidence.
 ---
 
-Before building anything, the approach was tested on real merged pull requests
-from well-known open-source projects in five languages. The question was simple:
-given only the change and its description, can an agent write tests that catch
-at least as many planted bugs on the changed lines as the tests the authors
-wrote themselves?
+Before Catchwright was built, its approach was tested on real merged pull requests from
+well-known open-source projects in five languages. The question was this: given only the change
+and its description, can an agent write tests that catch at least as many planted bugs on the
+changed lines as the tests the authors wrote themselves? Each later feature was tested the same
+way before it became a default.
 
-## Method
+Every study on this page states its bar before the run where one was set, uses real merged
+changes, and lists what to keep in mind. None of these is a benchmark. The
+[limits of the evidence](#limits-of-the-evidence) apply to all of them.
+
+## At a glance
+
+| Study | Changes | Result |
+|---|---|---|
+| [First study](#first-study-28-merged-pull-requests) | 28 pull requests, 5 languages | Agent's tests caught 398 of 440 planted bugs, authors' 363. At least as good as the authors on all 28. |
+| [Version 0.1 on fresh changes](#version-01-on-fresh-changes) | 8 changes, 5 languages | The agent's kept tests closed the gap on 7. On the 8th it kept nothing, as intended. |
+| [TypeScript on immer](#typescript-on-a-second-project) | 5 changes with something to catch | 40 of 45 against 38 for the authors. |
+| [Integration tests](#integration-tests) | 11 changes, 5 projects | 286 of 353 against 217 for the authors. |
+| [Integration tests on seikika](#integration-tests-on-seikika) | 5 changes to a Rust CLI and connector | 56 of 57 against 53 for the authors. |
+| [Challenging "can't be caught"](#challenging-cant-be-caught) | 7 changes | 16 of 31 claims were wrong. |
+| [The change undone](#the-change-undone) | 16 changes that had "nothing to do" | 37 untested changes found. Agent's tests caught 27, authors' 22. |
+| [Suspected bugs](#suspected-bugs-checked-against-later-fixes) | 6 changes upstream later fixed | A failing test for the real bug on 3. No false alarms. |
+| [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |
+| [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |
+
+## First study: 28 merged pull requests
+
+### Method
 
 - 29 merged pull requests that fixed or added behaviour and shipped with tests,
   across TypeScript, Python, Java, Go and Rust (projects such as es-toolkit,
@@ -23,7 +44,7 @@ wrote themselves?
 - The bar was agreed before the run: at least as good as the authors on most
   pull requests, and extra bugs caught on a meaningful share of them.
 
-## Results
+### Results
 
 | | Mutants caught |
 |---|---|
@@ -220,6 +241,20 @@ What to keep in mind:
 - Integration tests are slower and need more set-up: the TypeScript project
   needed a `suite` override in `.catchwright.json` to skip tests that call the
   internet.
+
+## Integration tests on seikika
+
+The same comparison ran later on 5 real changes to
+[seikika](https://github.com/seikika/seikika)'s Rust CLI and connector, with integration tests.
+
+| | Planted bugs caught, of 57 |
+|---|---|
+| Tests that existed before the change | 24 |
+| The authors' own tests | 53 |
+| Catchwright's kept tests | **56** |
+
+Catchwright's tests were ahead of the authors' on 3 changes and level on 2. Its one miss was on a
+change that only removed a unit test.
 
 ## Challenging "can't be caught"
 
@@ -455,15 +490,12 @@ What to keep in mind:
 
 ## Limits of the evidence
 
-- The integration round is 10 changes in 6 projects. It shows the method holds
-  across a real boundary; it doesn't show how it does on a large service with
-  containers and slow start-up.
-
-- 28 pull requests is a strong signal, not a benchmark. The projects are popular
-  and well tested, which may flatter or hurt the agent.
-- Mutation testing measures whether tests notice changes to the code. It
-  doesn't prove the tests describe the right behaviour; the review is still yours.
-- Some surviving mutants are equivalent (they don't change behaviour). The agent
-  lists the ones it believes are equivalent, with a reason, and a second agent
-  tries to catch them before the report, so the ones left have been tried twice.
-  Read them anyway.
+- 28 pull requests is a strong signal, not a benchmark. The projects are popular and well tested,
+  which may flatter or hurt the agent.
+- The integration rounds cover 16 changes in 6 projects. They show the method holds across a real
+  boundary. They don't show how it does on a large service with containers and a slow start.
+- Mutation testing measures whether tests notice changes to the code. It doesn't prove the tests
+  describe the right behaviour. The review is still yours.
+- Some surviving mutants are equivalent: they don't change behaviour. The agent lists the ones it
+  believes are equivalent, with a reason, and a second agent tries to catch them before the
+  report. The ones left have been tried twice. Read them anyway.

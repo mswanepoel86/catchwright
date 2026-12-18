@@ -1,7 +1,11 @@
 ---
 title: How Catchwright works
-description: The pipeline, and why the agent is checked rather than trusted.
+description: The steps of a run, and why each check is there.
 ---
+
+This page explains what happens during `catchwright run` and why. For the commands, see the
+[CLI reference](../cli/). For the reasoning behind each design choice and the options that were
+set aside, see the [decision records](../decisions/).
 
 ## The pipeline
 
@@ -52,8 +56,9 @@ it.
 
 This matters most where the mutation tool has nothing to say: a one-line fix the
 tool makes no mutants for, or a change whose mutants the old tests happen to
-catch while the fix itself goes unchecked. Before this, Catchwright stopped
-there with "nothing to do".
+catch while the fix itself goes unchecked. Without this check, such a change
+would end with "nothing to do". [Decision 0005](../decisions/0005-undo-each-changed-region/)
+gives the reasons.
 
 Regions that only touch comments and blank lines are skipped, and so is a
 TypeScript change to types only (both versions compile to the same JavaScript).
@@ -75,10 +80,10 @@ challenge round can check the claim.
 ## Suspected bugs come with a failing test
 
 While writing tests, the agent sometimes finds that the code doesn't do what the
-issue says. It must never weaken a test to pass on wrong behaviour, so before,
-it left the case out and wrote a sentence in its notes. Now it writes one small
-test in a file of its own that states what the code should do, lists it under
-`suspected_bugs` with the path as `"test"`, and leaves it failing.
+issue says. It must never weaken a test to pass on wrong behaviour. Instead it
+writes one small test in a file of its own that states what the code should do,
+lists it under `suspected_bugs` with the path as `"test"`, and leaves it failing.
+A sentence in the notes alone would be easy to write and hard to check.
 
 Catchwright runs that file alone, with the agent's other new files set aside,
 and sorts the result:
@@ -95,7 +100,8 @@ and sorts the result:
 
 A failing test shows that the code and the agent disagree, not who is right.
 You decide whether the test's expectation or the code is wrong. Catchwright
-never reports anything upstream for you.
+never reports anything upstream for you. See
+[decision 0007](../decisions/0007-suspected-bugs-need-a-failing-test/).
 
 ## A bug hunt when nothing survives
 
@@ -109,7 +115,8 @@ answer. Other test files it writes can't catch anything new, so they are
 dropped.
 
 It costs one agent run on a change that would otherwise have needed none. Turn
-it off with `--no-hunt` or `"hunt": false`.
+it off with `--no-hunt` or `"hunt": false`. See
+[decision 0009](../decisions/0009-hunt-when-nothing-survives/).
 
 ## Challenging "can't be caught"
 
@@ -125,6 +132,7 @@ it off with `--no-challenge` or `"challenge": false`. With `prepare` and
 `verify`, run `catchwright challenge --out DIR` after `verify` to write the
 challenge brief, give it to your agent, and run `verify` again. The earlier
 round's files are kept beside it as `plan-1.json`, `report-1.md` and so on.
+See [decision 0006](../decisions/0006-challenge-cant-be-caught-claims/).
 
 ## Why mutation testing decides
 
@@ -136,6 +144,10 @@ Measuring only the changed lines keeps a run to minutes instead of hours.
 Some mutants are equivalent: they change the code but not what it does, so no
 test can catch them. The agent is asked to name these and say why, rather than
 write a test that can't help.
+
+A mutant that makes a test time out counts as caught, as it does in the
+mutation tools themselves: the planted bug made the code hang, and a test
+noticed. See [decision 0001](../decisions/0001-mutation-testing-decides/).
 
 ## Steadier scores
 
@@ -161,16 +173,19 @@ chance is never shown to the agent.
 One recheck is the default. `--rechecks 2` makes a flaky mutant more likely to
 show itself, at the cost of another short run; `--rechecks 0` turns it off. A
 recheck can only show that a result moves. A test that fails one time in ten
-can still agree with itself twice.
+can still agree with itself twice. See
+[decision 0008](../decisions/0008-recheck-the-deciding-mutants/).
 
 ## The standard
 
 The agent works to a written standard of clauses, each with a reason, a check
-and worked examples, in the style of the seikika
-standards project. Four clauses are gates the harness enforces in code (add
-only, stable, suite stays green, catches something new); the rest are advisory
-and go into the brief. A project adds its own clauses in
-`.catchwright/standards.yaml`, and may replace advisory ones, but not the gates.
+and worked examples, in the style of the seikika standards project. Four
+clauses are gates that Catchwright enforces in code: add only, stable, suite
+stays green, catches something new. The rest are advisory and go into the
+brief. A project adds its own clauses in `.catchwright/standards.yaml`, and may
+replace advisory ones, but not the gates. See the
+[standard reference](../standard/) and
+[decision 0010](../decisions/0010-four-gates-in-code/).
 
 ## What the agent is allowed to do
 
@@ -178,4 +193,6 @@ The agent runs with file edits and a shell, because it has to run tests. Git,
 network tools and publishing commands are denied on the command line, but the
 real protection is the check in step 4: nothing the agent does to existing
 files survives, and nothing it adds is kept without passing the gates. Run it
-on a machine or CI job where a shell is acceptable.
+on a machine or CI job where a shell is acceptable. See
+[decision 0003](../decisions/0003-agent-only-adds-test-files/) and
+[decision 0004](../decisions/0004-no-shell/).
