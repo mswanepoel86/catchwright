@@ -10,6 +10,7 @@ description: The terms used across the Catchwright docs, each in a sentence or t
 | Base | The commit a change is compared against, `origin/main` by default. |
 | Baseline | The mutation results with the existing tests, before the agent writes anything. |
 | Brief | The file `prompt.md` that tells the agent what to do: the rules, the standard, where tests go, the surviving mutants, the issue and the diff. |
+| Broken call | A call into code outside the changed file, on a changed line, broken on purpose: left out, its first two arguments swapped, or no longer awaited. If every test still passes, nothing checks what crosses that boundary. Each counts as one more mutant. |
 | Bug hunt | A brief used when the existing tests already catch every mutant. It asks the agent to look for real bugs and show each with a failing test. |
 | Caught | A mutant that made at least one test fail or time out. Also called killed. |
 | Challenge round | A second agent run that tries to catch the mutants the first agent called equivalent. |

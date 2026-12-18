@@ -76,10 +76,10 @@ test('settings take undo from the config unless --no-undo says otherwise', () =>
   assert.equal(settings({ 'no-undo': true }, cfg, '/r', quiet).undo, false);
   assert.equal(settings({}, { ...cfg, undo: false, undoLimit: 3 }, '/r', quiet).undoLimit, 3);
   assert.match(USAGE, /--no-undo/);
-  assert.equal(settings({}, cfg, '/r', quiet).calls, true);
-  assert.equal(settings({ 'no-calls': true }, cfg, '/r', quiet).calls, false);
-  assert.equal(settings({}, { ...cfg, calls: false, callLimit: 4 }, '/r', quiet).callLimit, 4);
-  assert.match(USAGE, /--no-calls/);
+  assert.equal(settings({}, cfg, '/r', quiet).calls, false);
+  assert.equal(settings({ calls: true }, cfg, '/r', quiet).calls, true);
+  assert.equal(settings({}, { ...cfg, calls: true, callLimit: 4 }, '/r', quiet).callLimit, 4);
+  assert.match(USAGE, /--calls/);
   assert.equal(settings({}, cfg, '/r', quiet).hunt, true);
   assert.equal(settings({ 'no-hunt': true }, cfg, '/r', quiet).hunt, false);
   assert.match(USAGE, /--no-hunt/);

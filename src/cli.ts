@@ -38,8 +38,9 @@ Options:
   --prune           drop kept files that add nothing the others don't catch
   --no-challenge    run: skip the challenge round on "can't be caught" claims
   --no-undo         skip undoing each changed region as a planted bug
-  --no-calls        skip planting bugs at calls into other code (a call left
-                    out, two arguments swapped, an await dropped)
+  --calls           also plant bugs at calls into other code on the changed
+                    lines (a call left out, two arguments swapped, an await
+                    dropped)
   --no-hunt         when the existing tests already catch every mutant, stop
                     there instead of briefing the agent to look for real bugs
   --rechecks N      rerun the mutants the new tests are credited with N more
@@ -62,7 +63,7 @@ const OPTIONS = {
   prune: { type: 'boolean' },
   'no-challenge': { type: 'boolean' },
   'no-undo': { type: 'boolean' },
-  'no-calls': { type: 'boolean' },
+  calls: { type: 'boolean' },
   rechecks: { type: 'string' },
   'no-hunt': { type: 'boolean' },
   out: { type: 'string' },
@@ -112,7 +113,7 @@ export function settings(v: Values, cfg: Config, root: string, log: (m: string) 
     overrides: cfg.languages,
     undo: v['no-undo'] ? false : cfg.undo,
     undoLimit: cfg.undoLimit,
-    calls: v['no-calls'] ? false : cfg.calls,
+    calls: v['calls'] === true || cfg.calls,
     callLimit: cfg.callLimit,
     hunt: v['no-hunt'] ? false : cfg.hunt,
     rechecks: rechecks(v.rechecks, cfg.rechecks),
@@ -156,7 +157,7 @@ async function scoreOnly(s: Settings, print: (t: string) => void): Promise<void>
   const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [a, changed] of byAdapter) {
     const hunks = undoable(a, all).filter((h) => changed.has(h.file));
-    const sc = score((await mutateSteady(a, contextFor(s, a.lang, [...changed.keys()]), { changed: [...changed], hunks, ...(s.calls === false ? {} : { callLimit: s.callLimit }) }, s.undoLimit, s.rechecks)).mutants);
+    const sc = score((await mutateSteady(a, contextFor(s, a.lang, [...changed.keys()]), { changed: [...changed], hunks, ...(s.calls ? { callLimit: s.callLimit } : {}) }, s.undoLimit, s.rechecks)).mutants);
     const shaky = sc.unsteady > 0 ? `; ${sc.unsteady} more gave a different result when run again and are left out` : '';
     print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})${shaky}`);
   }

@@ -24,6 +24,8 @@ the code is missing here.
   "challenge": true,
   "undo": true,
   "undoLimit": 20,
+  "calls": false,
+  "callLimit": 12,
   "hunt": true,
   "rechecks": 1,
   "timeoutMinutes": 30,
@@ -50,6 +52,8 @@ the code is missing here.
 | `challenge` | boolean | `true` | After the rounds, a fresh agent tries to catch what the last one said can't be caught. |
 | `undo` | boolean | `true` | Undoes each changed region, back to its old code, as one more planted bug. |
 | `undoLimit` | whole number, 1 or more | `20` | The most regions undone per language in one mutation run. |
+| `calls` | boolean | `false` | Breaks each call into other code on the changed lines (left out, arguments swapped, await dropped) as one more planted bug. See [Calls into other code](../how-it-works/#calls-into-other-code). |
+| `callLimit` | whole number, 1 or more | `12` | The most broken calls per language in one mutation run. |
 | `hunt` | boolean | `true` | When the existing tests already catch every mutant, still briefs the agent to look for real bugs. |
 | `rechecks` | whole number, 0 or more | `1` | Extra runs of the mutants the new tests are credited with. A mutant whose result changes is left out. `0` turns this off. |
 | `timeoutMinutes` | whole number, 1 or more | `30` | The limit for one test run or one mutation tool run. |
@@ -104,9 +108,9 @@ Catchwright reads the file before it does anything else. These values stop the c
 status 1 and a message that names the key:
 
 - `agent` or `kind` outside its allowed values.
-- `runs`, `rounds`, `undoLimit`, `timeoutMinutes` or `agentTimeoutMinutes` that isn't a whole
+- `runs`, `rounds`, `undoLimit`, `callLimit`, `timeoutMinutes` or `agentTimeoutMinutes` that isn't a whole
   number of at least 1, or `rechecks` that isn't a whole number of at least 0.
-- `challenge`, `undo` or `hunt` that isn't `true` or `false`.
+- `challenge`, `undo`, `calls` or `hunt` that isn't `true` or `false`.
 - `command` or a language command that isn't a non-empty list of strings.
 - A language under `languages` other than the five above.
 - A file that isn't valid JSON.

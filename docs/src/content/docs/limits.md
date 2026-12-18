@@ -35,6 +35,9 @@ Catchwright fits your change. Language limits are listed in more detail on
   proved.
 - Code this machine never compiles, such as a Windows-only file on Linux, survives every check.
 - At most 20 changed regions per language are undone (`undoLimit`).
+- With `--calls`, at most 12 calls per language are broken (`callLimit`). Calls are found by reading the code, not
+  by a compiler, so a call written in an unusual way can be missed, and a swap that the compiler
+  rejects is left out of the score.
 - The brief lists at most 60 surviving mutants and cuts the diff at 60,000 characters and the
   issue at 12,000.
 

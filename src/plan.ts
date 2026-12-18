@@ -37,7 +37,7 @@ export interface Settings {
   /** Undo each changed region as one more planted bug (default on), at most undoLimit of them. */
   undo?: boolean;
   undoLimit?: number;
-  /** Plant bugs at calls into other code on the changed lines (default on), at most callLimit of them. */
+  /** Plant bugs at calls into other code on the changed lines (default off), at most callLimit of them. */
   calls?: boolean;
   callLimit?: number;
   /** When the existing tests already catch every mutant, brief the agent to hunt for real bugs (default on). */
@@ -195,7 +195,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
     s.log(`${adapter.lang}: the existing tests pass (${suiteMs} ms)`);
     s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
     const hunks = undoable(adapter, all).filter((h) => changed.has(h.file));
-    const l = { changed: [...changed], hunks, suiteMs, ...(s.calls === false ? {} : { callLimit: s.callLimit ?? CALL_LIMIT }) };
+    const l = { changed: [...changed], hunks, suiteMs, ...(s.calls ? { callLimit: s.callLimit ?? CALL_LIMIT } : {}) };
     const before = await mutateSteady(adapter, ctx, l, s.undoLimit, s.rechecks);
     const sc = score(before.mutants);
     s.log(`${adapter.lang}: existing tests catch ${scoreText(sc)} (${before.ms} ms)`);

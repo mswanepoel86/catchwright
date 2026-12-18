@@ -16,8 +16,10 @@ set aside, see the [decision records](../decisions/).
 2. **Check the ground.** The project's full suite must pass before anything
    else means something. Then the mutation tool runs on the changed lines only,
    with the existing tests. Each changed region is also undone, back to its old
-   code, and the suite run once more (see below). The mutants the tests miss,
-   and the undone changes they don't notice, are the gaps.
+   code, and the suite run once more; with `--calls`, each call into other code
+   on the changed lines is broken in the same way (see below). The mutants the
+   tests miss, and the undone changes and broken calls they don't notice, are
+   the gaps.
 3. **Brief the agent.** The brief holds the issue, the diff, the surviving
    mutants (where, and what the tool changed), the test-writing standard, and a
    guide from the adapter: where new tests go, what they're called, which
@@ -76,6 +78,44 @@ runs per language are made (`undoLimit`); turn the check off with `--no-undo`
 or `"undo": false`. Code that this machine never compiles (a Windows-only
 file on Linux, say) survives its undo; the agent says so in its notes, and the
 challenge round can check the claim.
+
+## Calls into other code
+
+This check is off by default. Turn it on with `--calls` or `"calls": true`.
+
+Unit tests often stub the code a change calls, or check only that a call was
+made. A test like that passes even if the change calls the wrong thing, in the
+wrong order, or not at all. Mutation tools mostly change values and conditions
+inside a function, so they rarely ask about the call itself. Catchwright does,
+for each call on a changed line into code defined outside the file:
+
+- **Left out.** A call that is a statement of its own is removed (in Python it
+  becomes `pass`). If every test still passes, nothing checks its effect.
+- **Arguments swapped.** The first two arguments trade places, when they are
+  plain values of the same kind. Calls where order doesn't matter, such as
+  `min` and `max`, are skipped. In Java, Go and Rust only two literals are
+  swapped, because a swap of two variables almost never compiles there.
+- **Not awaited.** In TypeScript and Python, the `await` before the call goes.
+  A TypeScript `return await` is skipped, because dropping it changes nothing.
+
+Logging calls, constructors, language builtins and functions defined in the
+same file are skipped. Left-out calls and dropped awaits are planted first and
+swaps last, at most 12 per language (`callLimit`). Where the mutation tool
+already removes a call on that line (PIT's void method calls), Catchwright
+doesn't remove it twice. Each broken call runs the suite like an undone change,
+is shown to the agent with what was broken, and asks for a test that checks what
+the call does on the other side: the value, state or effect it produces, not
+only that it happened. A swap that doesn't build counts as an error and is left
+out of the score.
+
+On 11 past changes in four open-source projects, the existing tests missed 6 of
+13 broken calls, but the tests Catchwright's agent had written without this
+check already caught 12 of them, so it is off by default: on, it adds suite runs
+and found almost nothing new.
+Turn it on with `score` to see whether a project's own tests check its calls,
+or for code that is mostly calls into other services.
+[Decision 0011](../decisions/0011-break-calls-into-other-code/) gives the
+reasons, and [the proof](../proof/#calls-into-other-code) the numbers.
 
 ## Suspected bugs come with a failing test
 

@@ -22,6 +22,7 @@ the way it does, or before you propose a change to it.
 | [0008](0008-recheck-the-deciding-mutants/) | The mutants that decide the score run again, and any that flip are left out. |
 | [0009](0009-hunt-when-nothing-survives/) | When the tests already catch everything, the agent hunts for real bugs. |
 | [0010](0010-four-gates-in-code/) | Four rules are enforced in code; the rest of the standard is advice. |
+| [0011](0011-break-calls-into-other-code/) | Calls into other code on the changed lines are broken as more planted bugs. |
 
 ## Write a new record
 

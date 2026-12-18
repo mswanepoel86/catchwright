@@ -27,6 +27,7 @@ changes, and lists what to keep in mind. None of these is a benchmark. The
 | [Suspected bugs](#suspected-bugs-checked-against-later-fixes) | 6 changes upstream later fixed | A failing test for the real bug on 3. No false alarms. |
 | [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |
 | [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |
+| [Calls into other code](#calls-into-other-code) | 11 changes, 4 projects | Existing tests missed 6 of 13 broken calls. Tests the agent had already written caught 12, authors' 11. Off by default. |
 
 ## First study: 28 merged pull requests
 
@@ -487,6 +488,51 @@ What to keep in mind:
   shown to the agent. Nor are timeouts on their own: on jsoup, the same four
   timed out on every run, and one of them, an undone region that loops forever,
   would cost its whole limit again on each rerun.
+
+## Calls into other code
+
+The question was whether tests check the calls a change makes into other code:
+if a call were left out, its first two arguments swapped, or its `await`
+dropped, would any test fail? Before building the check into Catchwright, a
+bar was set: on the changes where the tests Catchwright had already kept miss a
+broken call, a new agent round would have to be level with or ahead of the
+authors on at least 80% of them, and catch at least 5 more broken calls in all.
+If it didn't, the check would ship off by default or not at all.
+
+The broken calls were measured with no agent, three ways: with the tests the
+project had before the change, with those plus the tests Catchwright kept in
+earlier rounds (written before this check existed), and with those plus the
+authors' own tests from the fix.
+
+| Change | Language | Broken calls | Existing tests | + Catchwright's earlier tests | + authors' tests |
+|---|---|---|---|---|---|
+| seikika `81c84c26` | Rust | 1 | 0 | 1 | 1 |
+| seikika `9c75d755` | Rust | 2 | 2 | 2 | 2 |
+| seikika `e7bf3f4d` | Rust | 3 | 2 | 3 | 3 |
+| jsoup `3c8350e2` | Java | 1 | 1 | 1 | 1 |
+| jsoup `8ca4902f` | Java | 2 | 1 | 1 | 1 |
+| sqlite-utils `cfcf5d7` | Python | 2 | 1 | 2 | 2 |
+| chi `878fe71` | Go | 1 | 0 | 1 | 0 |
+| chi `d12cc49` | Go | 1 | 0 | 1 | 1 |
+| **Total** | | **13** | **7** | **12** | **11** |
+
+Three more changes gave nothing to measure: on seikika `294ac16f` no call on the
+changed lines qualified, and on seikika `b085a918` and tempfile `2632fb9` the
+one call left out made the Rust code fail to build, so it counts as an error.
+
+The check finds real gaps: the existing tests missed 6 of 13 broken calls. But
+the tests Catchwright already writes close them: only one broken call was left
+uncaught, on one change, and the authors' tests miss it too. A new agent round
+could add at most one catch, so the bar of 5 could not be met, and the check
+ships off by default, behind `--calls`. Turned on, each broken call costs one
+run of the suite before the agent and one after.
+
+What to keep in mind:
+- The one call nobody catches, `buff.uncap()` in jsoup, looks as if it can't be
+  caught: the cap it clears seems never to be set on that path. That is a
+  reading of the code, not a test.
+- Swaps rarely qualify. In Java, Go and Rust only literals are swapped, and none
+  of these changes had two literal arguments in a row to swap.
 
 ## Limits of the evidence
 

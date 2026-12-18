@@ -52,7 +52,8 @@ If the agent exits with an error or times out, Catchwright logs the end of its o
 whatever it wrote.
 
 Options: `--base`, `--head`, `--issue`, `--agent`, `--model`, `--runs`, `--kind`, `--rounds`,
-`--prune`, `--no-challenge`, `--no-undo`, `--no-hunt`, `--rechecks`, `--out`, `--root`.
+`--prune`, `--no-challenge`, `--no-undo`, `--calls`, `--no-hunt`, `--rechecks`, `--out`,
+`--root`.
 
 ## catchwright prepare
 
@@ -68,8 +69,8 @@ agent; see [Use any agent](../use-any-agent/).
 `prepare` stores `--runs`, `--kind`, `--rechecks` and the timeout in `plan.json`, so `verify` uses
 the values you gave here.
 
-Options: `--base`, `--head`, `--issue`, `--runs`, `--kind`, `--no-undo`, `--no-hunt`,
-`--rechecks`, `--out`, `--root`.
+Options: `--base`, `--head`, `--issue`, `--runs`, `--kind`, `--no-undo`, `--calls`,
+`--no-hunt`, `--rechecks`, `--out`, `--root`.
 
 ## catchwright verify
 
@@ -106,11 +107,12 @@ npx catchwright score --base origin/main
 ```
 
 Prints, per language, how many mutants on the changed lines the existing tests catch, with the
-share as a percentage. Each changed region is also undone and counted, unless `--no-undo` is set.
+share as a percentage. Each changed region is also undone and counted, unless `--no-undo` is set,
+and with `--calls`, calls into other code on the changed lines are broken and counted too.
 No agent runs and no files are written. `score` doesn't check first that the suite passes or that
 the tools are present; `run` and `prepare` do.
 
-Options: `--base`, `--head`, `--no-undo`, `--root`.
+Options: `--base`, `--head`, `--no-undo`, `--calls`, `--root`.
 
 ## catchwright doctor
 
@@ -142,6 +144,7 @@ key overrides the default.
 | `--prune` | | off | `prune` | Drops each kept file that catches nothing the other kept files don't. Costs one mutation run per kept file. |
 | `--no-challenge` | | challenge on | `challenge` | Skips the challenge round in `run`. |
 | `--no-undo` | | undo on | `undo` | Skips undoing each changed region as a planted bug. |
+| `--calls` | | off | `calls` | Also breaks calls into other code on the changed lines (a call left out, two arguments swapped, an await dropped), each as one more planted bug. See [Calls into other code](../how-it-works/#calls-into-other-code). |
 | `--no-hunt` | | hunt on | `hunt` | When the existing tests catch every mutant, stops there instead of briefing the agent to look for real bugs. |
 | `--rechecks` | whole number, 0 or more | 1 | `rechecks` | Extra runs of the mutants the new tests are credited with. A mutant whose result changes is left out of the score. 0 turns this off. |
 | `--out` | directory | `.catchwright/runs/<time>` | | The run directory. Required for `verify` and `challenge`. |
@@ -151,7 +154,7 @@ key overrides the default.
 A value that is out of range, such as `--runs 0` or `--kind e2e`, is a usage error with exit
 status 2.
 
-Some settings exist only in the configuration file: `command`, `undoLimit`, `timeoutMinutes`,
+Some settings exist only in the configuration file: `command`, `undoLimit`, `callLimit`, `timeoutMinutes`,
 `agentTimeoutMinutes` and the per-language commands under `languages`.
 
 ## Environment

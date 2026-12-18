@@ -21,7 +21,7 @@ export interface Config {
   /** Undo each changed region as one more planted bug, and the most regions to undo. */
   undo: boolean;
   undoLimit: number;
-  /** Plant bugs at calls into other code on the changed lines, and the most to plant. */
+  /** Plant bugs at calls into other code on the changed lines (off by default), and the most to plant. */
   calls: boolean;
   callLimit: number;
   /** When the existing tests already catch every mutant, still brief the agent to look for real bugs. */
@@ -43,7 +43,7 @@ export const DEFAULTS: Config = {
   challenge: true,
   undo: true,
   undoLimit: 20,
-  calls: true,
+  calls: false,
   callLimit: 12,
   hunt: true,
   rechecks: 1,
