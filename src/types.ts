@@ -129,6 +129,13 @@ export interface Adapter {
    * in the tree, made outside Catchwright (a test deleted or renamed). Returns what it removed.
    */
   tidy?(root: string, files: string[]): string[];
+  /**
+   * The whole project compiles before any test runs (Go, Rust, Java), so an undone change that
+   * builds on the old tests and not with the new ones shows the new tests need the change.
+   * Where modules load as tests import them (Python, TypeScript), a failed load can come from
+   * a half-undone change in a module the old tests never loaded, so it isn't a catch.
+   */
+  compilesFirst?: boolean;
   /** Why a project of a kind this adapter doesn't support is skipped (a Gradle build), or undefined. */
   notDetected?(root: string): string | undefined;
   /** The command that judges an undone change, when it differs from the suite (Rust adds doctests). */

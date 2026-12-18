@@ -528,3 +528,9 @@ test('tidyJava deletes test classes no test source declares any more, and keeps 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('javaNoTestsRan: surefire failing because -Dtest matched nothing is "no test ran", not a failing test', () => {
+  const out = ['[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project x: No tests matching pattern "com.x.FooTest" were executed! (Set -Dsurefire.failIfNoSpecifiedTests=false to ignore this error.)'].join('\n');
+  assert.match(javaNoTestsRan({ code: 1, stdout: out, stderr: '', timedOut: false, ms: 1 }) ?? '', /surefire ran no test: No tests matching pattern/);
+  assert.equal(javaNoTestsRan({ code: 1, stdout: '[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0\nBUILD FAILURE', stderr: '', timedOut: false, ms: 1 }), undefined);
+});

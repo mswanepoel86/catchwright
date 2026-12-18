@@ -24,8 +24,8 @@ export interface ClaimSpot {
   rest: string;
 }
 
-const PATH = /[\w@./-]*[\w-]\.[A-Za-z]\w*(?=:\d|\s+lines?\s+\d|\s|$)/g;
-const LINE_SPEC = /^(?::|\s+lines?\s+)((?:\d{1,6}(?:\s*[-–]\s*\d{1,6})?)(?:\s*(?:,|\/|and)\s*\d{1,6}(?:\s*[-–]\s*\d{1,6})?)*)/;
+const PATH = /[\w@./$[\]-]*[\w\]-]\.[A-Za-z]\w*(?=`?(?::\d|#L\d|,?\s+\(?lines?\s+\d|\s|$|`))/g;
+const LINE_SPEC = /^`?(?::|#L|,?\s+\(?lines?\s+)((?:\d{1,6}(?:\s*[-–]\s*\d{1,6})?)(?:\s*(?:,|\/|and)\s*\d{1,6}(?:\s*[-–]\s*\d{1,6})?)*)/;
 
 /** The places a claim names. Only the line numbers right after a path count, not numbers in the prose. */
 export function claimSpots(text: string): ClaimSpot[] {

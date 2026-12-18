@@ -88,6 +88,12 @@ ideally in a container or a CI runner with no secrets in the environment and no 
   every gate are kept, but anything the agent did outside the files git sees is not undone.
 - A project's own `gate` clauses are shown to the agent as enforced, but only Catchwright's four
   gates are checked in code.
+- On Windows a stop ends only the program Catchwright started, not the ones it started in turn,
+  and `kill` sends no signal Catchwright can act on. Use Ctrl-C, or run it on Linux or macOS.
+- A comment line starting with `* ` is skipped as comment, so a changed continuation line that
+  starts with a multiplication (`    * height`) isn't undone on its own.
+- Used as a library, Catchwright handles Ctrl-C and kill signals itself only while it has files
+  changed in place; the rest of the time your program's own handling applies.
 
 ### Cost and speed
 

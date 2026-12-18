@@ -576,3 +576,12 @@ test('sameRuntime compares tokens: layout and types are the same, spaces inside 
   assert.equal(same('export const e = <b>a  b</b>;', 'export const e = <b>a b</b>;', 'a.tsx'), false, 'JSX text');
   assert.equal(same('export const x = 1;', 'export const x = 2;'), false);
 });
+
+test("buildError: node's own test runner reports a failure with ℹ lines, and that failure is a catch", () => {
+  const failed = ['✖ parses the header (1.2ms)', '  SyntaxError: Unexpected token } in JSON at position 4', 'ℹ tests 3', 'ℹ pass 2', 'ℹ fail 1'].join('\n');
+  assert.equal(buildError(run(1, failed)), false, 'a test that failed on a SyntaxError it caught is a real failure');
+  const tap = ['not ok 1 - parses', '# tests 3', '# pass 2', '# fail 1'].join('\n');
+  assert.equal(buildError(run(1, tap)), false);
+  const crashed = ["node:internal/modules/esm/resolve:283", "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/x/src/gone.js'"].join('\n');
+  assert.equal(buildError(run(1, crashed)), true, 'a run that died loading its imports is not');
+});

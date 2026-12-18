@@ -155,7 +155,12 @@ function agentKind(v: string | undefined, cfg: Config): AgentKind {
 
 /** 1 when a language found here is missing a tool, so a CI step can stop on it. */
 async function doctor(s: Settings, print: (t: string) => void): Promise<number> {
-  await requireTopLevel(s.root);
+  // A folder below the top level is refused as for every command; a folder outside git is fine here.
+  try {
+    await requireTopLevel(s.root);
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith('--root must be')) throw e;
+  }
   let code = 0;
   for (const a of ADAPTERS) {
     if (!a.detect(s.root)) {
@@ -249,8 +254,12 @@ async function challengeBrief(s: Settings, plan: Plan): Promise<string> {
 }
 
 function restore(root: string, print: (t: string) => void): number {
-  const files = restoreStranded(root);
-  print(files.length === 0 ? 'Nothing to put back.' : `Put back ${files.length} file(s): ${files.join(', ')}`);
+  const { files, saved } = restoreStranded(root);
+  if (files.length === 0) {
+    print('Nothing to put back.');
+    return 0;
+  }
+  print(`Put back ${files.length} file(s): ${files.join(', ')}${saved ? `\nWhat they held before is saved in ${saved}` : ''}`);
   return 0;
 }
 

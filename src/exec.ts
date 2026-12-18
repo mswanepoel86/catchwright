@@ -1,6 +1,6 @@
 // Runs programs without a shell, with a hard timeout, and keeps their output.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { installStopHandlers, isStopping, onStopChildren } from './guard.js';
+import { isStopping, onStopChildren } from './guard.js';
 import type { Cmd, ExecResult } from './types.js';
 
 const MAX_OUTPUT = 4 * 1024 * 1024;
@@ -34,7 +34,6 @@ export async function stopRunning(graceMs: number): Promise<void> {
 onStopChildren(stopRunning);
 
 export function exec(cmd: Cmd): Promise<ExecResult> {
-  installStopHandlers();
   // While a stop puts files back, the run must not start another tool that would change them again.
   if (isStopping()) return new Promise<ExecResult>(() => undefined);
   const started = Date.now();
@@ -62,11 +61,14 @@ export function exec(cmd: Cmd): Promise<ExecResult> {
     child.on('error', (e) => {
       running.delete(child);
       if (timer) clearTimeout(timer);
+      // Stopped by a signal: the run is ending, so its caller must not read this as a result.
+      if (isStopping()) return;
       reject(e);
     });
     child.on('close', (code) => {
       running.delete(child);
       if (timer) clearTimeout(timer);
+      if (isStopping()) return;
       resolve({ code: code ?? 1, stdout: out.toString(), stderr: err.toString(), timedOut, ms: Date.now() - started });
     });
   });

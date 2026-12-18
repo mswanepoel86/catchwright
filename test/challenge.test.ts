@@ -36,6 +36,10 @@ test('a claim matches the whole path, only the lines right after it, and its mut
   assert.equal(claimFor(same[0] as Mutant, claims, same), claims[0]);
   assert.equal(claimFor(same[1] as Mutant, claims, same), undefined, 'the claim names the other mutant on that line');
   assert.equal(claimFor(m('lib/a.ts', 12, 'survived'), [{ mutant: 'src/a.ts:12', why: 'x' }]), undefined, 'another directory');
+  for (const text of ['`src/a.ts`:12 same', 'src/a.ts, line 12', 'src/a.ts (line 12)', 'src/a.ts#L12']) {
+    assert.ok(claimFor(m('src/a.ts', 12, 'survived'), [{ mutant: text, why: 'x' }]), text);
+  }
+  assert.ok(claimFor(m('app/[id]/page.tsx', 7, 'survived'), [{ mutant: 'app/[id]/page.tsx:7', why: 'x' }]), 'brackets in a path');
 });
 
 test('judge splits claimed survivors into wrong claims (now caught) and upheld ones', () => {

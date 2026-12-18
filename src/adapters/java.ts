@@ -172,6 +172,9 @@ const SUREFIRE_SUMMARY = /Tests run: (\d+), Failures: \d+, Errors: \d+, Skipped:
  */
 export function javaNoTestsRan(r: ExecResult): string | undefined {
   const out = `${r.stdout}\n${r.stderr}`.replace(ANSI, '');
+  // Surefire fails the build itself when -Dtest matches nothing (single-module projects run without the lenient flags).
+  const none = /No tests matching pattern[^\n]*|No tests were executed[^\n]*|No tests to run[^\n]*/.exec(out);
+  if (none) return `surefire ran no test: ${none[0].trim()}`;
   const totals = [...out.matchAll(SUREFIRE_SUMMARY)];
   if (totals.length === 0 && !/BUILD SUCCESS/.test(out)) return undefined;
   const run = totals.reduce((n, m) => n + Number(m[1]), 0);
@@ -735,6 +738,7 @@ export function javaBuildError(r: ExecResult): boolean {
 }
 
 export const javaAdapter: Adapter = {
+  compilesFirst: true,
   lang: 'java',
   mutationTool: 'pitest',
   owns: ownsJava,

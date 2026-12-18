@@ -16,8 +16,8 @@ the checks after the agent never count these files as the agent's work.
 | `notes.json` | the agent | The agent's notes. See [notes.json](#notesjson). |
 | `report.md` | `verify` | The report, as printed. |
 | `report.json` | `verify` | The same report as data, with every mutant and its status. |
-| `kept/` | `verify` | Copies of the kept test files, at their paths in the project. |
-| `dropped/` | `verify` | Copies of the dropped files. |
+| `kept/` | `verify` | Copies of the kept test files, at their paths in the project, each with `.txt` added to its name so no test runner finds the copy. |
+| `dropped/` | `verify` | Copies of the dropped files, named the same way. |
 | `suspected/` | `verify` | Suspected-bug tests that failed, didn't build or couldn't run. They are taken out of your working tree. |
 | `plan-1.json`, `report-1.md` and so on | `challenge` | An earlier round's files, moved aside before the challenge brief. |
 

@@ -90,8 +90,8 @@ test('run keeps only tests that are stable, keep the suite green and catch somet
     });
     assert.equal(readFileSync(join(root, 'src/a.js'), 'utf8'), 'ONE\nTWO\nTHREE\n');
     assert.ok(!existsSync(join(root, 'notes.txt')));
-    assert.ok(existsSync(join(out, 'dropped', 'test', 'red.test.js')));
-    assert.ok(existsSync(join(out, 'kept', 'test', 'third.test.js')));
+    assert.ok(existsSync(join(out, 'dropped', 'test', 'red.test.js.txt')));
+    assert.ok(existsSync(join(out, 'kept', 'test', 'third.test.js.txt')), 'copies end in .txt, so no test runner picks them up');
     assert.ok(!existsSync(join(root, 'test', 'also.test.js')));
     assert.deepEqual(v.langs[0]?.newlyCaught, ['src/a.js:2', 'src/a.js:3']);
     assert.match(markdown, /2 new test file\(s\) catch 2 of the 2 mutant\(s\) the existing tests missed/);
@@ -204,7 +204,7 @@ test('with nothing left to catch, the agent hunts for real bugs and its failing 
     assert.equal(report.challenge, undefined);
     assert.deepEqual(report.verdict.kept, []);
     assert.equal(report.verdict.notes.suspectedBugs[0]?.check?.status, 'fails');
-    assert.ok(existsSync(join(out, 'suspected', 'test', 'bug.test.js')));
+    assert.ok(existsSync(join(out, 'suspected', 'test', 'bug.test.js.txt')));
     assert.ok(!existsSync(join(root, 'test', 'extra.test.js')), 'a test that catches nothing new is dropped');
     assert.match(markdown, /so the agent looked for real bugs instead/);
     assert.match(markdown, /It comes with a test that fails on the current code/);
@@ -311,8 +311,8 @@ test('a test the agent wrote for a suspected bug is run alone: a failing one is 
     const [bug, fine, notNew, outside] = v.notes.suspectedBugs;
     assert.equal(bug?.check?.status, 'fails');
     assert.equal(bug?.check?.runs, 3);
-    assert.equal(bug?.check?.saved, join('suspected', 'test', 'bug.test.js'));
-    assert.ok(existsSync(join(out, 'suspected', 'test', 'bug.test.js')));
+    assert.equal(bug?.check?.saved, join('suspected', 'test', 'bug.test.js.txt'));
+    assert.ok(existsSync(join(out, 'suspected', 'test', 'bug.test.js.txt')));
     assert.ok(!existsSync(join(root, 'test', 'bug.test.js')));
     assert.deepEqual(fine?.check, { status: 'passes', runs: 1 });
     assert.equal(notNew?.check?.status, 'missing');
@@ -320,7 +320,7 @@ test('a test the agent wrote for a suspected bug is run alone: a failing one is 
     const md = toMarkdown({ plan: { base: 'main', sha: plan.sha, runs: 3, skipped: [] }, verdict: v, rounds: 1 });
     assert.match(md, /also wrote a test that fails on the current code because of a suspected bug\. It is kept out of the suite/);
     assert.match(md, /One of these comes with a test that fails on the current code/);
-    assert.match(md, /- `src\/a\.js:2`: drops the last line Its test `test\/bug\.test\.js` fails on the current code in 3 of 3 runs, so the code does behave as described\. Saved as `suspected\/test\/bug\.test\.js`\./);
+    assert.match(md, /- `src\/a\.js:2`: drops the last line Its test `test\/bug\.test\.js` fails on the current code in 3 of 3 runs, so the code does behave as described\. Saved as `suspected\/test\/bug\.test\.js\.txt` \(take off the \.txt to run it\)\./);
     assert.match(md, /`test\/fine\.test\.js` passes on the current code, so the suspicion isn't backed/);
     assert.match(md, /- `src\/a\.js`: outside the tree\n/);
   } finally {
@@ -360,7 +360,7 @@ test('a suspected-bug test that does not build, or whose command is refused, sho
     write(root, again.notesPath.slice(root.length + 1), JSON.stringify({ suspected_bugs: [{ file: 'src/a.js', why: 'x', test: 'test/broken.test.js' }] }));
     const refusing = fakeAdapter({ commandError: (r) => (r.code !== 0 ? 'refused' : undefined) });
     v = await verify(again, { outDir: out, prune: false, log: quiet, adapters: [refusing] });
-    assert.deepEqual(v.notes.suspectedBugs[0]?.check, { status: 'not-run', runs: 1, detail: 'refused', saved: join('suspected', 'test', 'broken.test.js') });
+    assert.deepEqual(v.notes.suspectedBugs[0]?.check, { status: 'not-run', runs: 1, detail: 'refused', saved: join('suspected', 'test', 'broken.test.js.txt') });
   } finally {
     cleanup();
   }

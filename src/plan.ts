@@ -143,7 +143,7 @@ export async function mutateChange(
   const timing = l.suiteMs ? { suiteMs: l.suiteMs } : {};
   const undo = hunks.length > 0 ? await undoMutants(adapter, ctx, { hunks, limit, ...timing }) : [];
   const calls = l.callLimit ? await callMutants(adapter, ctx, { changed: new Map(l.changed), limit: l.callLimit, tool: run.mutants, ...timing }) : [];
-  return { ...run, ms: run.ms + Date.now() - start, mutants: [...run.mutants, ...needed(undo, l.before), ...calls] };
+  return { ...run, ms: run.ms + Date.now() - start, mutants: [...run.mutants, ...(adapter.compilesFirst ? needed(undo, l.before) : undo), ...calls] };
 }
 
 /**

@@ -37,6 +37,8 @@ test('--version, extra arguments, restore, and --root below the top level', asyn
     assert.deepEqual(await capture(['restore', '--root', root]), { code: 0, out: 'Nothing to put back.' });
     await assert.rejects(main(['score', '--root', join(root, 'src'), '--base', base], () => undefined), /--root must be the repository's top level.*pass --root/);
     await assert.rejects(main(['doctor', '--root', join(root, 'src')], () => undefined), /--root must be the repository's top level.*pass --root/);
+    const outside = mkdtempSync(join(tmpdir(), 'cw-nogit-'));
+    assert.match((await capture(['doctor', '--root', outside])).out, /^typescript: no project found/, 'doctor works outside a git repository');
     write(root, 'build.gradle', 'plugins {}\n');
     const doc = await capture(['doctor', '--root', root]);
     assert.match(doc.out, /java: Gradle build found; only Maven projects are supported/);

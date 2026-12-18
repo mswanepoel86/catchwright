@@ -249,7 +249,7 @@ test('runWrapped restores Cargo.toml on SIGTERM and journals it for restore afte
     await done(killed);
     assert.ok(readFileSync(manifest, 'utf8').includes(REG_MARK));
     assert.deepEqual(stranded(root), ['crates/a/Cargo.toml']);
-    assert.deepEqual(restoreStranded(root), ['crates/a/Cargo.toml']);
+    assert.deepEqual(restoreStranded(root).files, ['crates/a/Cargo.toml']);
     assert.equal(readFileSync(manifest, 'utf8'), before);
   } finally {
     rmSync(root, { recursive: true, force: true });

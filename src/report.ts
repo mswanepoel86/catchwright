@@ -125,7 +125,7 @@ export function suspectText(b: SuspectedBug, runs: number): string {
   const c = b.check;
   if (!b.test) return '';
   if (!c) return `Its test \`${b.test}\` wasn't run.`;
-  const saved = c.saved ? ` Saved as \`${c.saved}\`.` : '';
+  const saved = c.saved ? ` Saved as \`${c.saved}\`${c.saved.endsWith('.txt') ? ' (take off the .txt to run it)' : ''}.` : '';
   switch (c.status) {
     case 'fails':
       return `Its test \`${b.test}\` fails on the current code in ${c.runs} of ${runs} runs, so the code does behave as described.${saved}`;

@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { ADAPTERS } from './adapters/index.js';
 import { isBoundary } from './boundary.js';
 import { exec, tailLines } from './exec.js';
-import { asideDir, keep, refuseIfStranded } from './guard.js';
+import { asideDir, keep, onStop, refuseIfStranded } from './guard.js';
 import { compare, headSha, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
 import { contextFor, mutateChange, mutateSteady, suiteCommand, type LangPlan, type Plan } from './plan.js';
 import { isCaught, lost, newlyCaught, score, scoreText } from './score.js';
@@ -123,10 +123,18 @@ export async function sortOut(plan: Plan, opts: VerifyOptions): Promise<{ candid
   return { candidates, reverted: touched, dropped };
 }
 
+/**
+ * A copy's name in the run directory. The added `.txt` keeps test runners from finding the copy:
+ * the default run directory is inside the project, and vitest or jest would run a `.test.ts` there.
+ */
+export function copyName(file: string): string {
+  return `${file}.txt`;
+}
+
 /** Copies files into the run directory, so dropped and kept tests can be read afterwards. */
 function stash(root: string, outDir: string, kind: 'kept' | 'dropped' | 'suspected', files: string[]): void {
   for (const f of files) {
-    const to = join(outDir, kind, f);
+    const to = join(outDir, kind, copyName(f));
     mkdirSync(dirname(to), { recursive: true });
     if (existsSync(join(root, f))) copyFileSync(join(root, f), to);
   }
@@ -171,7 +179,7 @@ export function commandRefused(lang: string, file: string, argv: string[], error
 /** One run of a suspect test, sorted: undefined means it passed. */
 function failureKind(adapter: Adapter, r: ExecResult): { status: Exclude<SuspectStatus, 'passes' | 'flaky' | 'missing'>; refused?: string } | undefined {
   if (r.code === 0 && !r.timedOut) return undefined;
-  const refused = adapter.commandError?.(r);
+  const refused = adapter.commandError?.(r) ?? adapter.noTestsRan?.(r);
   if (refused) return { status: 'not-run', refused };
   return { status: adapter.buildError?.(r) ? 'no-build' : 'fails' };
 }
@@ -220,7 +228,7 @@ export async function checkSuspects(
     if (check.status !== 'passes') {
       stash(plan.root, opts.outDir, 'suspected', [test]);
       removeTests(plan, opts, [test]);
-      check.saved = join('suspected', test);
+      check.saved = join('suspected', copyName(test));
     }
     checks.set(test, check);
     opts.log(`${test}: suspected-bug test ${check.status === 'fails' ? `fails on the current code (${check.runs} of ${plan.runs} runs)` : check.status}`);
@@ -234,7 +242,7 @@ function runFailure(adapter: Adapter, file: string, argv: string[], r: ExecResul
   if (r.code === 0 && !r.timedOut) return adapter.noTestsRan?.(r);
   const refused = adapter.commandError?.(r);
   if (refused) throw new Error(commandRefused(adapter.lang, file, argv, refused));
-  return failureDetail(r, file);
+  return adapter.noTestsRan?.(r) ?? failureDetail(r, file);
 }
 
 /** Each file runs `plan.runs` times; one failure, or one run where none of its tests ran, drops it. */
@@ -357,6 +365,17 @@ function caughtIds(plan: Plan, runs: Map<string, MutationRun>): Set<string> {
   return ids;
 }
 
+/** rename, or copy and delete when the two places are on different disks (a worktree's .git elsewhere). */
+function move(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+    copyFileSync(from, to);
+    rmSync(from, { force: true });
+  }
+}
+
 /**
  * Moves files out of the tree while fn runs and always puts them back, also when the run
  * is stopped (their bytes are kept until then). They wait inside .git, where no test runner looks.
@@ -364,15 +383,17 @@ function caughtIds(plan: Plan, runs: Map<string, MutationRun>): Set<string> {
 export async function withoutFiles<T>(root: string, files: string[], fn: () => Promise<T>): Promise<T> {
   const kept = keep(root, files);
   const aside = asideDir(root);
+  const release = onStop(() => rmSync(aside, { recursive: true, force: true }));
   try {
     for (const f of files) {
       mkdirSync(dirname(join(aside, f)), { recursive: true });
-      renameSync(join(root, f), join(aside, f));
+      move(join(root, f), join(aside, f));
     }
     return await fn();
   } finally {
-    for (const f of files) if (existsSync(join(aside, f)) && !existsSync(join(root, f))) renameSync(join(aside, f), join(root, f));
+    for (const f of files) if (existsSync(join(aside, f)) && !existsSync(join(root, f))) move(join(aside, f), join(root, f));
     kept.restore();
+    release();
     rmSync(aside, { recursive: true, force: true });
   }
 }
@@ -448,7 +469,7 @@ async function samePlace(plan: Plan): Promise<void> {
   if (now !== plan.sha) {
     throw new Error(
       `HEAD moved since prepare (${plan.sha.slice(0, 12)} -> ${now.slice(0, 12)}), so verify can't tell what the agent changed. ` +
-        `If the agent made a commit, undo it (git reset --soft ${plan.sha.slice(0, 12)}) and run verify again, or run prepare again.`,
+        `Check \`git log\` first. If you switched branches, switch back. If the agent made a commit on this branch, undo it with git reset --soft ${plan.sha.slice(0, 12)}. Then run verify again, or run prepare again on the current commit.`,
     );
   }
 }

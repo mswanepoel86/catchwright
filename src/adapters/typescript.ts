@@ -609,7 +609,7 @@ function testGuide(root: string, sources: string[]): string {
 // ---- load failures ----
 
 /** A test ran and failed: vitest's and jest's counts, mocha's "1 failing". */
-const TEST_FAILED = [/^\s*Tests:?\s.*\b\d+ failed\b/m, /^\s*\d+ failing\b/m];
+const TEST_FAILED = [/^\s*Tests:?\s.*\b\d+ failed\b/m, /^\s*\d+ failing\b/m, /^\S* ?fail [1-9]\d*$/m];
 /** A test file never loaded: it, or what it imports, didn't resolve, parse or compile. */
 const LOAD_FAILED = [
   /Test suite failed to run/, // jest
@@ -622,7 +622,7 @@ const LOAD_FAILED = [
 ];
 /** A runner that printed no summary at all and died on its imports (mocha, node --test). */
 const CRASHED = /\bSyntaxError\b|Cannot find module|ERR_MODULE_NOT_FOUND/;
-const SUMMARY = /^\s*(?:Tests:?\s|Test Files\s|Test Suites:)|^\s*\d+ (?:passing|failing|pending)\b|^# (?:pass|fail) \d+/m;
+const SUMMARY = /^\s*(?:Tests:?\s|Test Files\s|Test Suites:)|^\s*\d+ (?:passing|failing|pending)\b|^\S* ?(?:pass|fail|tests) \d+$/m;
 
 /**
  * True when a failed run never got past loading the tests, so no test judged the code. A test

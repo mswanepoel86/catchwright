@@ -457,6 +457,7 @@ export function buildError(r: { stdout: string; stderr: string }): boolean {
 }
 
 export const goAdapter: Adapter = {
+  compilesFirst: true,
   lang: 'go',
   mutationTool: 'gremlins',
   owns: isGoSource,

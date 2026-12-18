@@ -63,7 +63,8 @@ async function challengeRound(s: RunSettings, plan: Plan, last: Verdict): Promis
   const result = { ...judge(claims, next.langs.map((l) => l.before), verdict.langs.map((l) => l.after)), challenger: { exit: r.code, timedOut: r.timedOut, claims: again.length } };
   // What the challenger still claims; if it said nothing, the first claims minus those proved wrong.
   const before = next.langs.flatMap((l) => l.before.mutants);
-  const upheld = before.filter((m) => result.upheld.includes(m.id));
+  // Claims the round couldn't judge stand too: nothing showed them wrong.
+  const upheld = before.filter((m) => result.upheld.includes(m.id) || (result.unjudged ?? []).includes(m.id));
   const standing = again.length > 0 ? again : claims.filter((c) => upheld.some((m) => claimFor(m, [c], before) !== undefined));
   return { verdict, result, standing, ms: r.ms };
 }

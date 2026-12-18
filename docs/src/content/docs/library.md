@@ -31,5 +31,7 @@ Until the package is on npm, import from the built clone instead, for example
 Types for all of these, including `Plan`, `Settings`, `Verdict`, `Report`, `Mutant` and `Adapter`,
 come with the package.
 
-The same safety notes apply as for the CLI: see [Limits](../limits/) and run it only on code you
+While Catchwright has a file changed in place (a planted bug, a test moved aside), it handles
+SIGINT, SIGTERM and SIGHUP itself: it stops the programs it started, puts the files back and ends
+the process. Outside those moments your program's own signal handling applies. The same safety notes apply as for the CLI: see [Limits](../limits/) and run it only on code you
 trust, on a disposable checkout.

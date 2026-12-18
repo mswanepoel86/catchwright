@@ -888,6 +888,7 @@ export function commandError(r: ExecResult): string | undefined {
 }
 
 export const rustAdapter: Adapter = {
+  compilesFirst: true,
   lang: 'rust',
   mutationTool: TOOL,
   owns,
