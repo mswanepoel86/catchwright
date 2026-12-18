@@ -181,6 +181,11 @@ export function needed(undo: Mutant[], before?: MutationRun): Mutant[] {
 }
 
 /** Every changed file's lines, split by language, with the baseline mutation run for each. */
+/** Runs the adapter's tidy step, saying what it removed. */
+export function tidy(adapter: Adapter, root: string, files: string[], log: (m: string) => void): void {
+  for (const f of adapter.tidy?.(root, files) ?? []) log(`${adapter.lang}: removed ${f}, built from a test file that is no longer there`);
+}
+
 async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Promise<LangPlan[]> {
   const langs: LangPlan[] = [];
   const files = [...byAdapter.values()].flatMap((c) => [...c.keys()]);
@@ -188,6 +193,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
   for (const [adapter, changed] of byAdapter) {
     const ctx = contextFor(s, adapter.lang, [...changed.keys()]);
     await checkTools(adapter, ctx);
+    tidy(adapter, s.root, [...changed.keys()], s.log);
     s.log(`${adapter.lang}: running the existing tests`);
     const suiteStart = Date.now();
     await checkSuite(adapter, ctx);

@@ -117,6 +117,11 @@ export interface Adapter {
    * runner would otherwise still find it (Maven runs compiled classes left in target/test-classes).
    */
   forget?(root: string, files: string[]): void;
+  /**
+   * Before the existing tests run: removes what the build left from test files that are no longer
+   * in the tree, made outside Catchwright (a test deleted or renamed). Returns what it removed.
+   */
+  tidy?(root: string, files: string[]): string[];
   /** The command that judges an undone change, when it differs from the suite (Rust adds doctests). */
   undoCommand?(ctx: AdapterContext): Cmd;
   /** True when two versions of a file run the same (a TypeScript change to types only). */

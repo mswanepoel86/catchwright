@@ -70,6 +70,48 @@ export function forgetJava(root: string, files: string[]): void {
   }
 }
 
+/** Every file under dir, as paths relative to it; an absent dir gives none. */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return (readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile()).map((f) => f.split('\\').join('/'));
+}
+
+/**
+ * Classes in a module's target/test-classes that no test source declares any more: a test file
+ * deleted or renamed since the last build. Maven never removes them (with incremental compilation
+ * off it doesn't know they were made), and Surefire and PIT run them, so the existing tests would
+ * be credited with what a test that is gone used to catch. Returns none when the module has test
+ * sources in another JVM language, which compile to the same place.
+ */
+export function staleTestClasses(root: string, mod: string): string[] {
+  const modDir = join(root, mod);
+  const out = join(modDir, 'target', 'test-classes');
+  if (!existsSync(out)) return [];
+  const sources = filesUnder(join(modDir, 'src'))
+    .filter((f) => !f.startsWith('main/'))
+    .map((f) => join(modDir, 'src', f))
+    .concat(filesUnder(join(modDir, 'target', 'generated-test-sources')).map((f) => join(modDir, 'target', 'generated-test-sources', f)));
+  if (sources.some((f) => /\.(?:kt|kts|groovy|scala)$/.test(f))) return [];
+  const declared = new Set<string>();
+  for (const f of sources.filter((x) => x.endsWith('.java'))) {
+    const text = readText(f) ?? '';
+    const pkg = packageOf(text).split('.').filter(Boolean).join('/');
+    for (const t of topLevelTypes(text, f)) declared.add(pkg ? `${pkg}/${t}` : t);
+  }
+  return filesUnder(out)
+    .filter((f) => f.endsWith('.class'))
+    .filter((f) => !declared.has(f.slice(0, -'.class'.length).replace(/\$.*$/, '')))
+    .map((f) => join(out, f));
+}
+
+/** Deletes stale test classes (see staleTestClasses) in the modules of the changed files; returns what it deleted. */
+export function tidyJava(root: string, files: string[]): string[] {
+  const mods = [...new Set(files.map((f) => moduleOf(root, f)))];
+  const gone = mods.flatMap((m) => staleTestClasses(root, m));
+  for (const f of gone) rmSync(f, { force: true });
+  return gone;
+}
+
 /** The `package` a Java source declares, '' for the default package. */
 export function packageOf(source: string): string {
   const noComments = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
@@ -654,6 +696,7 @@ export const javaAdapter: Adapter = {
   owns: ownsJava,
   isTestFile: isJavaTestFile,
   forget: forgetJava,
+  tidy: tidyJava,
   detect: (root) => has(root, 'pom.xml'),
   testGuide: javaTestGuide,
   testCommand: javaTestCommand,

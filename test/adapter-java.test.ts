@@ -10,6 +10,8 @@ import {
   PIT_VERSION,
   describeSource,
   forgetJava,
+  staleTestClasses,
+  tidyJava,
   frameworkOf,
   groupByModule,
   isJavaTestFile,
@@ -445,6 +447,35 @@ test('forgetJava deletes the classes compiled from removed test sources, and onl
     forgetJava(root, ['core/src/test/java/org/x/GoneTest.java', 'core/src/main/java/org/x/Main.java', 'notes.txt']);
     assert.deepEqual(readdirSync(dir).sort(), ['GoneTests.class', 'KeptTest.class']);
     forgetJava(root, ['src/test/java/org/none/NoTest.java']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('tidyJava deletes test classes no test source declares any more, and keeps the rest', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cw-tidy-'));
+  const put = (rel: string, text = ''): void => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  try {
+    put('pom.xml', '<project/>');
+    put('src/main/java/org/x/Main.java', 'package org.x;\npublic class Main {}\n');
+    put('src/test/java/org/x/KeptTest.java', 'package org.x;\npublic class KeptTest {}\nclass Helper {}\n');
+    put('src/it/java/org/x/WireIT.java', 'package org.x;\nclass WireIT {}\n');
+    put('target/generated-test-sources/test-annotations/org/x/Gen.java', 'package org.x;\nclass Gen {}\n');
+    const out = 'target/test-classes/org/x/';
+    for (const f of ['KeptTest.class', 'KeptTest$1.class', 'Helper.class', 'WireIT.class', 'Gen.class', 'GoneTest.class', 'GoneTest$Inner.class']) put(out + f);
+    put('target/test-classes/fixture.txt', 'x');
+    put('target/classes/org/x/Orphan.class');
+    assert.deepEqual(staleTestClasses(root, '.').map((f) => f.slice(root.length + 1)).sort(), [`${out}GoneTest$Inner.class`, `${out}GoneTest.class`]);
+    assert.equal(tidyJava(root, ['src/main/java/org/x/Main.java']).length, 2);
+    assert.deepEqual(readdirSync(join(root, out)).sort(), ['Gen.class', 'Helper.class', 'KeptTest$1.class', 'KeptTest.class', 'WireIT.class']);
+    assert.ok(readdirSync(join(root, 'target', 'classes', 'org', 'x')).includes('Orphan.class'));
+    put(out + 'GoneTest.class');
+    put('src/test/kotlin/org/x/KtTest.kt', 'package org.x\nclass KtTest\n');
+    assert.deepEqual(staleTestClasses(root, '.'), [], 'Kotlin tests compile to the same place, so nothing is touched');
+    assert.deepEqual(staleTestClasses(join(root, 'none'), '.'), []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
