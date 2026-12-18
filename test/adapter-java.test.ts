@@ -344,16 +344,14 @@ test('testGuide for a root project without tests suggests a default', () => {
   }
 });
 
-test('detect needs a pom.xml; tools says Gradle is not supported', async () => {
+test('detect needs a pom.xml; a Gradle build is named as found but not supported', async () => {
   const maven = project({ 'pom.xml': '<project/>' });
   const gradle = project({ 'build.gradle.kts': '' });
   try {
     assert.equal(javaAdapter.detect(maven), true);
     assert.equal(javaAdapter.detect(gradle), false);
-    const checks = await javaAdapter.tools(ctx(gradle));
-    assert.equal(checks[0]?.present, false);
-    assert.match(checks[0]?.name ?? '', /Gradle builds are not supported in v0\.1/);
-    assert.deepEqual(checks.slice(1).map((c) => c.name), ['mvn', 'java', 'javac']);
+    assert.match(javaAdapter.notDetected?.(gradle) ?? '', /Gradle build found; only Maven projects are supported in 0\.1/);
+    assert.equal(javaAdapter.notDetected?.(maven), undefined);
     const mavenChecks = await javaAdapter.tools(ctx(maven));
     assert.deepEqual(mavenChecks.map((c) => c.name), ['mvn', 'java', 'javac']);
     assert.ok(mavenChecks.every((c) => c.install.length > 0));

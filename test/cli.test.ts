@@ -28,6 +28,22 @@ test('help and usage errors', async () => {
   assert.equal(stamp(new Date('2026-12-14T10:11:12.345Z')), '2026-12-14T10-11-12-345Z');
 });
 
+test('--version, extra arguments, restore, and --root below the top level', async () => {
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  assert.deepEqual(await capture(['--version']), { code: 0, out: pkg.version });
+  await assert.rejects(main(['doctor', 'foo'], () => undefined), /unexpected argument "foo" after doctor/);
+  const { root, base, cleanup } = repo();
+  try {
+    assert.deepEqual(await capture(['restore', '--root', root]), { code: 0, out: 'Nothing to put back.' });
+    await assert.rejects(main(['score', '--root', join(root, 'src'), '--base', base], () => undefined), /--root must be the repository's top level.*pass --root/);
+    write(root, 'build.gradle', 'plugins {}\n');
+    const doc = await capture(['doctor', '--root', root]);
+    assert.match(doc.out, /java: Gradle build found; only Maven projects are supported/);
+  } finally {
+    cleanup();
+  }
+});
+
 test('doctor and score on a repo with no supported project', async () => {
   const { root, base, cleanup } = repo();
   try {

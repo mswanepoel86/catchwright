@@ -3,6 +3,7 @@
 // notice the change itself. Undoing a hunk asks exactly that, in every language, because
 // it needs nothing but the project's own test command.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { keep } from './guard.js';
 import { join } from 'node:path';
 import { headPath } from './diff.js';
 import { exec } from './exec.js';
@@ -192,6 +193,7 @@ async function undoSet(adapter: Adapter, ctx: AdapterContext, cmd: Cmd, set: Hun
   }
   if (skipSame && files.every((f) => adapter.sameRuntime?.(ctx.root, f, olds.get(f) as string, texts.get(f) as string))) return undefined;
   const gone = new Set(set.filter((h) => h.created).map((h) => h.file));
+  const kept = keep(ctx.root, files);
   for (const [f, text] of olds) {
     if (gone.has(f) && text.trim() === '') rmSync(join(ctx.root, f));
     else writeFileSync(join(ctx.root, f), text);
@@ -199,7 +201,7 @@ async function undoSet(adapter: Adapter, ctx: AdapterContext, cmd: Cmd, set: Hun
   try {
     return judge(adapter, await exec(cmd));
   } finally {
-    for (const [f, text] of texts) writeFileSync(join(ctx.root, f), text);
+    kept.restore();
   }
 }
 

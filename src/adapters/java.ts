@@ -674,11 +674,14 @@ function javaTestGuide(root: string, sources: string[]): string {
   ].join('\n');
 }
 
+/** A Gradle build with no pom.xml: found, but not supported in 0.1. */
+export function javaNotDetected(root: string): string | undefined {
+  if (has(root, 'pom.xml') || !has(root, 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts')) return undefined;
+  return 'Gradle build found; only Maven projects are supported in 0.1, so Java files are skipped';
+}
+
 async function javaTools(ctx: AdapterContext): Promise<ToolCheck[]> {
   const checks: ToolCheck[] = [];
-  if (!has(ctx.root, 'pom.xml') && has(ctx.root, 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts')) {
-    checks.push({ name: 'maven project (Gradle builds are not supported in v0.1)', present: false, install: 'Catchwright v0.1 supports Maven projects only; add a pom.xml or wait for Gradle support' });
-  }
   if (mavenProgram(ctx.root) === 'mvn') checks.push(await toolCheck('mvn', 'mvn', 'Install Apache Maven 3.6+ (https://maven.apache.org/install.html) or add the Maven wrapper (mvn wrapper:wrapper)'));
   checks.push(await toolCheck('java', 'java', 'Install a JDK 11+ (e.g. Eclipse Temurin) and put its bin/ on PATH'));
   checks.push(await toolCheck('javac', 'javac', 'Install a full JDK, not a JRE; javac compiles the project and the PIT line filter'));
@@ -697,6 +700,7 @@ export const javaAdapter: Adapter = {
   isTestFile: isJavaTestFile,
   forget: forgetJava,
   tidy: tidyJava,
+  notDetected: javaNotDetected,
   detect: (root) => has(root, 'pom.xml'),
   testGuide: javaTestGuide,
   testCommand: javaTestCommand,

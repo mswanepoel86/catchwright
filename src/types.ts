@@ -15,6 +15,8 @@ export interface Cmd {
   cwd: string;
   env?: Record<string, string>;
   timeoutMs?: number;
+  /** Characters of stdout and of stderr to keep (the end is kept); 4 MiB when left out. */
+  maxOutput?: number;
 }
 
 export interface ExecResult {
@@ -122,6 +124,8 @@ export interface Adapter {
    * in the tree, made outside Catchwright (a test deleted or renamed). Returns what it removed.
    */
   tidy?(root: string, files: string[]): string[];
+  /** Why a project of a kind this adapter doesn't support is skipped (a Gradle build), or undefined. */
+  notDetected?(root: string): string | undefined;
   /** The command that judges an undone change, when it differs from the suite (Rust adds doctests). */
   undoCommand?(ctx: AdapterContext): Cmd;
   /** True when two versions of a file run the same (a TypeScript change to types only). */

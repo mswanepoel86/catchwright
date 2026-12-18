@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { touches } from '../diff.js';
 import { exec, tailLines } from '../exec.js';
+import { keep } from '../guard.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, ExecResult, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
 import { has, NAME, onChangedLines, readText, withOverride } from './util.js';
 
@@ -290,13 +291,13 @@ export function crTestCommand(argv: string[], env: Record<string, string>, win =
   return shlexJoin(pp && !win ? ['env', `PYTHONPATH=${pp}`, ...argv] : argv);
 }
 
-async function must(ctx: AdapterContext, argv: string[], env: Record<string, string>, what: string): Promise<ExecResult> {
-  const r = await exec({ argv, cwd: ctx.root, env, timeoutMs: ctx.timeoutMs });
+async function must(ctx: AdapterContext, argv: string[], env: Record<string, string>, what: string, maxOutput?: number): Promise<ExecResult> {
+  const r = await exec({ argv, cwd: ctx.root, env, timeoutMs: ctx.timeoutMs, ...(maxOutput ? { maxOutput } : {}) });
   if (r.code !== 0 || r.timedOut) throw new Error(`python: ${what} failed${r.timedOut ? ' (timed out)' : ''}:\n${tailLines(r)}`);
   return r;
 }
 
-const DUMP_LIMIT = 4 * 1024 * 1024;
+const DUMP_LIMIT = 256 * 1024 * 1024;
 
 /** Every mutant cosmic-ray would make in `file`, without running any. */
 async function enumerate(ctx: AdapterContext, plan: Plan, file: string, i: number): Promise<CrMutant[]> {
@@ -304,9 +305,9 @@ async function enumerate(ctx: AdapterContext, plan: Plan, file: string, i: numbe
   const session = join(plan.tmp, `cr-${i}.sqlite`);
   writeFileSync(cfg, crConfig(file, plan.testCommand));
   await must(ctx, [...plan.cr, 'init', cfg, session], plan.env, `cosmic-ray init ${file}`);
-  const dump = await must(ctx, [...plan.cr, 'dump', session], plan.env, `cosmic-ray dump ${file}`);
+  const dump = await must(ctx, [...plan.cr, 'dump', session], plan.env, `cosmic-ray dump ${file}`, DUMP_LIMIT);
   // exec keeps only the tail of very long output; the head of the module would be lost.
-  if (dump.stdout.length >= DUMP_LIMIT) ctx.log(`python: ${file} has too many mutants to list in full; some early lines may be missed`);
+  if (dump.stdout.length >= DUMP_LIMIT) throw new Error(`python: ${file} has too many mutants to list (cosmic-ray's list passed ${DUMP_LIMIT / 1024 / 1024} MiB)`);
   return parseCosmicRayDump(dump.stdout);
 }
 
@@ -386,6 +387,7 @@ async function mutate(ctx: AdapterContext, changed: ChangedLines): Promise<Mutat
   if (files.length === 0) return { tool: 'cosmic-ray', ms: 0, mutants: [] };
   const tmp = mkdtempSync(join(tmpdir(), 'cw-py-'));
   const saved = snapshot(ctx.root, files);
+  const kept = keep(ctx.root, files);
   try {
     const p = await plan(ctx, tmp, saved);
     const spans = await annotationSpans(ctx, files);
@@ -399,7 +401,7 @@ async function mutate(ctx: AdapterContext, changed: ChangedLines): Promise<Mutat
     }
     return { tool: await crVersion(ctx, p.cr), ms: Date.now() - started, mutants: onChangedLines(mutants, changed) };
   } finally {
-    restore(ctx.root, saved);
+    kept.restore();
     rmSync(tmp, { recursive: true, force: true });
   }
 }

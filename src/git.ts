@@ -110,3 +110,14 @@ export async function isTracked(root: string, file: string): Promise<boolean> {
   const r = await exec({ argv: ['git', 'ls-files', '--error-unmatch', '--', file], cwd: root, timeoutMs: 30_000 });
   return r.code === 0;
 }
+
+/**
+ * Catchwright reads paths from git relative to the repository's top level, so --root must
+ * be that top level. Throws with what to pass instead when it isn't.
+ */
+export async function requireTopLevel(root: string): Promise<void> {
+  const prefix = (await git(root, ['rev-parse', '--show-prefix'])).trim();
+  if (prefix === '') return;
+  const top = (await git(root, ['rev-parse', '--show-toplevel'])).trim();
+  throw new Error(`--root must be the repository's top level in 0.1 (${root} is ${prefix.replace(/\/$/, '')} inside ${top}); pass --root ${top}`);
+}

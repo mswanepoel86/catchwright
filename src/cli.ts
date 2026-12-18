@@ -1,13 +1,15 @@
-// Command-line entry: catchwright run | prepare | verify | challenge | score | doctor.
+// Command-line entry: catchwright run | prepare | verify | challenge | score | doctor | restore.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ADAPTERS, route } from './adapters/index.js';
 import type { AgentKind } from './agents.js';
 import { judge, worthChallenging } from './challenge.js';
 import type { Kind } from './types.js';
 import { loadConfig, type Config } from './config.js';
-import { changedHunks, changedLines } from './git.js';
+import { changedHunks, changedLines, requireTopLevel } from './git.js';
+import { refuseIfStranded, restoreStranded } from './guard.js';
 import { contextFor, mutateSteady, nothingToDo, prepare, readPlan, tidy, type Plan, type Settings } from './plan.js';
 import type { Report } from './report.js';
 import { archiveRound, nextRound, run, writeReport } from './run.js';
@@ -25,6 +27,8 @@ Usage:
                                    last one said can't be caught, then verify again
   catchwright score    [options]   mutation score of the existing tests on the changed lines
   catchwright doctor   [options]   which languages and tools are ready here
+  catchwright restore  [--root DIR] put back files a run that was killed outright
+                                   left changed (planted bugs, moved test files)
 
 Options:
   --base REF        compare against this commit (default from .catchwright.json, else origin/main)
@@ -49,8 +53,9 @@ Options:
   --out DIR         run directory (default .catchwright/runs/<time>)
   --root DIR        project root (default: current directory)
   -h, --help        this text
+  --version         print the version
 
-Exit codes: 0 done, 1 error, 2 bad usage.`;
+Exit codes: 0 done, 1 error (doctor: a tool is missing), 2 bad usage.`;
 
 const OPTIONS = {
   base: { type: 'string' },
@@ -71,7 +76,19 @@ const OPTIONS = {
   out: { type: 'string' },
   root: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean' },
 } as const;
+
+/** The version in package.json, two levels up from both src/ and dist/src/. */
+export function version(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const p of [join(here, '..', 'package.json'), join(here, '..', '..', 'package.json')]) {
+    if (!existsSync(p)) continue;
+    const pkg = JSON.parse(readFileSync(p, 'utf8')) as { name?: string; version?: string };
+    if (pkg.name === 'catchwright' && pkg.version) return pkg.version;
+  }
+  return 'unknown';
+}
 
 export class UsageError extends Error {}
 
@@ -136,17 +153,22 @@ function agentKind(v: string | undefined, cfg: Config): AgentKind {
   return k;
 }
 
-async function doctor(s: Settings, print: (t: string) => void): Promise<void> {
+/** 1 when a language found here is missing a tool, so a CI step can stop on it. */
+async function doctor(s: Settings, print: (t: string) => void): Promise<number> {
+  let code = 0;
   for (const a of ADAPTERS) {
     if (!a.detect(s.root)) {
-      print(`${a.lang}: no project found`);
+      const hint = a.notDetected?.(s.root);
+      print(`${a.lang}: ${hint ?? 'no project found'}`);
       continue;
     }
     const tools = await a.tools(contextFor(s, a.lang));
     const missing = tools.filter((t) => !t.present);
     print(`${a.lang}: ${missing.length === 0 ? `ready (${a.mutationTool})` : 'missing tools'}`);
     for (const t of missing) print(`  - ${t.name}: ${t.install}`);
+    if (missing.length > 0) code = 1;
   }
+  return code;
 }
 
 /** One language's result from `score --json`: the counts, and each mutant's id and status. */
@@ -161,6 +183,7 @@ export interface ScoreEntry {
 }
 
 async function scoreOnly(s: Settings, print: (t: string) => void, json = false): Promise<void> {
+  await requireTopLevel(s.root);
   const { byAdapter } = route(s.root, await changedLines(s.root, s.base, s.head));
   const out: ScoreEntry[] = [];
   if (byAdapter.size === 0 && !json) print('No changed source files in a supported language.');
@@ -220,14 +243,27 @@ async function challengeBrief(s: Settings, plan: Plan): Promise<string> {
   return `Challenge brief (${claims.length} claim(s)): ${next.promptPath}\nWhen the agent is done: catchwright verify --out ${s.outDir}`;
 }
 
+function restore(root: string, print: (t: string) => void): number {
+  const files = restoreStranded(root);
+  print(files.length === 0 ? 'Nothing to put back.' : `Put back ${files.length} file(s): ${files.join(', ')}`);
+  return 0;
+}
+
 export async function main(args: string[], print: (t: string) => void = (t) => process.stdout.write(`${t}\n`)): Promise<number> {
   const { values: v, positionals } = parse(args);
   const command = positionals[0];
+  if (v.version) {
+    print(version());
+    return 0;
+  }
   if (v.help || !command) {
     print(USAGE);
     return command || v.help ? 0 : 2;
   }
+  if (positionals.length > 1) throw new UsageError(`unexpected argument "${positionals[1]}" after ${command}`);
   const root = resolve(v.root ?? process.cwd());
+  if (command === 'restore') return restore(root, print);
+  if (command !== 'doctor') refuseIfStranded(root);
   const cfg = loadConfig(root);
   const log = (m: string): void => void process.stderr.write(`catchwright: ${m}\n`);
   const s = settings(v, cfg, root, log);
@@ -255,8 +291,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
       await scoreOnly(s, print, v.json === true);
       return 0;
     case 'doctor':
-      await doctor(s, print);
-      return 0;
+      return doctor(s, print);
     default:
       throw new UsageError(`unknown command "${command}"`);
   }

@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'n
 import { basename, dirname, join } from 'node:path';
 import { ADAPTERS } from './adapters/index.js';
 import { exec, tailLines } from './exec.js';
+import { keep } from './guard.js';
 import { compare, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
 import { contextFor, mutateSteady, suiteCommand, type Plan } from './plan.js';
 import { lost, newlyCaught, score, scoreText } from './score.js';
@@ -208,18 +209,8 @@ export async function checkSuspects(
       checks.set(test, { status: 'missing', runs: 0, detail: 'not one of the new test files' });
       continue;
     }
-    const aside = join(opts.outDir, 'aside-suspect');
     const others = candidates.filter((f) => f !== test && existsSync(join(plan.root, f)));
-    for (const f of others) {
-      mkdirSync(dirname(join(aside, f)), { recursive: true });
-      renameSync(join(plan.root, f), join(aside, f));
-    }
-    let check: SuspectCheck;
-    try {
-      check = await checkOne(plan, opts, adapter, test);
-    } finally {
-      for (const f of others) renameSync(join(aside, f), join(plan.root, f));
-    }
+    const check = await withoutFiles(plan.root, join(opts.outDir, 'aside-suspect'), others, () => checkOne(plan, opts, adapter, test));
     if (check.status !== 'passes') {
       stash(plan.root, opts.outDir, 'suspected', [test]);
       removeTests(plan, opts, [test]);
@@ -290,25 +281,54 @@ function caughtIds(plan: Plan, runs: Map<string, MutationRun>): Set<string> {
   return ids;
 }
 
-/** Leave-one-out: a file whose removal loses no newly caught mutant adds nothing the others don't. */
-async function prune(plan: Plan, opts: VerifyOptions, files: string[], full: Set<string>, dropped: Dropped[]): Promise<string[]> {
+/**
+ * Moves files out of the tree while fn runs and always puts them back, also when the run
+ * is stopped (their bytes are kept until then).
+ */
+export async function withoutFiles<T>(root: string, aside: string, files: string[], fn: () => Promise<T>): Promise<T> {
+  const kept = keep(root, files);
+  try {
+    for (const f of files) {
+      mkdirSync(dirname(join(aside, f)), { recursive: true });
+      renameSync(join(root, f), join(aside, f));
+    }
+    return await fn();
+  } finally {
+    for (const f of files) if (existsSync(join(aside, f)) && !existsSync(join(root, f))) renameSync(join(aside, f), join(root, f));
+    kept.restore();
+  }
+}
+
+/**
+ * Leave-one-out: a file whose removal loses no newly caught mutant adds nothing the others
+ * don't. Returns the files kept and, when any were dropped, the mutation run of exactly
+ * those files, so the report describes what stays on disk.
+ */
+async function prune(
+  plan: Plan,
+  opts: VerifyOptions,
+  files: string[],
+  full: Set<string>,
+  dropped: Dropped[],
+): Promise<{ kept: string[]; runs?: Map<string, MutationRun> }> {
   let kept = [...files];
+  let last: Map<string, MutationRun> | undefined;
   for (const file of files) {
     if (kept.length < 2) break;
-    const aside = join(opts.outDir, 'aside');
-    mkdirSync(dirname(join(aside, file)), { recursive: true });
-    renameSync(join(plan.root, file), join(aside, file));
-    for (const a of inPlan(plan, opts)) a.forget?.(plan.root, [file]);
-    const without = caughtIds(plan, await mutateAll(plan, opts));
+    const run = await withoutFiles(plan.root, join(opts.outDir, 'aside'), [file], () => {
+      for (const a of inPlan(plan, opts)) a.forget?.(plan.root, [file]);
+      return mutateAll(plan, opts);
+    });
+    const without = caughtIds(plan, run);
     const needed = [...full].some((id) => !without.has(id));
-    renameSync(join(aside, file), join(plan.root, file));
     if (!needed) {
       drop(plan, opts, [file], 'redundant', dropped, 'the other kept files catch every mutant it catches');
       kept = kept.filter((f) => f !== file);
+      last = run;
     }
     opts.log(`${file}: ${needed ? 'needed' : 'redundant'}`);
   }
-  return kept;
+  return last ? { kept, runs: last } : { kept };
 }
 
 function records(v: unknown): Array<Record<string, unknown>> {
@@ -363,7 +383,19 @@ export async function verify(plan: Plan, opts: VerifyOptions): Promise<Verdict> 
       drop(plan, opts, kept, 'catches-nothing', dropped);
       kept = [];
       runs = new Map(plan.langs.map((l) => [l.lang as string, l.before]));
-    } else if (opts.prune) kept = await prune(plan, opts, kept, full, dropped);
+    } else if (opts.prune) {
+      const pruned = await prune(plan, opts, kept, full, dropped);
+      kept = pruned.kept;
+      if (pruned.runs) {
+        runs = pruned.runs;
+        const after = await suitePasses(plan, opts);
+        if (after) {
+          drop(plan, opts, kept, 'breaks-suite', dropped, `after pruning: ${after}`);
+          kept = [];
+          runs = new Map(plan.langs.map((l) => [l.lang as string, l.before]));
+        }
+      }
+    }
   }
   stash(plan.root, opts.outDir, 'kept', kept);
   return { kept, dropped, reverted, langs: results(plan, runs), notes, ms: Date.now() - started };

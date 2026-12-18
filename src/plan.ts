@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ADAPTERS, route } from './adapters/index.js';
 import { tailLines, exec } from './exec.js';
-import { changedHunks, changedLines, diffText, headSha, snapshot } from './git.js';
+import { changedHunks, changedLines, diffText, headSha, requireTopLevel, snapshot } from './git.js';
 import { buildPrompt } from './prompt.js';
 import { score, scoreText } from './score.js';
 import { RECHECKS, scope, settle, unsure } from './steady.js';
@@ -242,13 +242,23 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
   });
 }
 
+/** Why a changed file in a known language was left out. */
+export function skipReason(root: string, file: string, adapters: readonly Adapter[] = ADAPTERS): string {
+  const owner = adapters.find((a) => a.owns(file));
+  return owner?.notDetected?.(root) ?? "its language's build files weren't found at the repo root";
+}
+
 /** Reads the change and writes plan.json and prompt.md into the run directory. */
 export async function prepare(s: Settings): Promise<Plan> {
   const root = resolve(s.root);
+  await requireTopLevel(root);
   const changed = await changedLines(root, s.base, s.head);
   const { byAdapter, skipped } = route(root, changed, s.adapters);
-  if (byAdapter.size === 0) throw new Error('no changed source files in a supported language (test files are not mutated)');
-  for (const f of skipped) s.log(`skipped ${f}: its language's build files weren't found at the repo root`);
+  for (const f of skipped) s.log(`skipped ${f}: ${skipReason(root, f, s.adapters)}`);
+  if (byAdapter.size === 0) {
+    const why = skipped.length > 0 ? ` (${skipped.length} skipped: ${skipReason(root, skipped[0] as string, s.adapters)})` : '';
+    throw new Error(`no changed source files in a supported language (test files are not mutated)${why}`);
+  }
   mkdirSync(s.outDir, { recursive: true });
   const langs = await baseline({ ...s, root }, byAdapter);
   const files = langs.flatMap((l) => l.changed.map(([f]) => f));

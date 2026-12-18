@@ -12,6 +12,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ranges } from '../diff.js';
 import { exec, tailLines } from '../exec.js';
+import { keep, onStop } from '../guard.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
 import { has, NAME, onChangedLines, readJson, readText, toolCheck, withOverride } from './util.js';
 
@@ -365,16 +366,19 @@ export function mutateTargets(changed: ChangedLines): ChangedLines {
 
 /** Keeps the files Stryker rewrites and the repo root listing, to put both back afterwards. */
 export function guardTree(root: string, files: string[]): { restore: () => void } {
-  const saved = new Map(files.map((f) => [f, readText(join(root, f))]));
+  const kept = keep(root, files);
   const before = new Set(readdirSync(root));
+  const leftovers = (): void => {
+    for (const entry of readdirSync(root)) {
+      if (!before.has(entry) && LEFTOVER.test(entry)) rmSync(join(root, entry), { recursive: true, force: true });
+    }
+  };
+  const release = onStop(leftovers);
   return {
     restore(): void {
-      for (const [f, text] of saved) {
-        if (text !== undefined && readText(join(root, f)) !== text) writeFileSync(join(root, f), text);
-      }
-      for (const entry of readdirSync(root)) {
-        if (!before.has(entry) && LEFTOVER.test(entry)) rmSync(join(root, entry), { recursive: true, force: true });
-      }
+      kept.restore();
+      leftovers();
+      release();
     },
   };
 }

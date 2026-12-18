@@ -4,6 +4,7 @@
 // (TypeScript, Python) its result no longer awaited. Each is planted here as one more mutant,
 // judged by the project's own test command, like an undone change.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { keep } from './guard.js';
 import { join } from 'node:path';
 import { exec } from './exec.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, Lang, Mutant, MutantStatus } from './types.js';
@@ -520,12 +521,13 @@ export async function callMutants(adapter: Adapter, ctx: AdapterContext, opts: C
   for (const e of edits.slice(0, opts.limit)) {
     const path = join(ctx.root, e.file);
     const text = readFileSync(path, 'utf8');
+    const kept = keep(ctx.root, [e.file]);
     writeFileSync(path, text.slice(0, e.from) + e.text + text.slice(e.to));
     let status: MutantStatus;
     try {
       status = judge(adapter, await exec(cmd));
     } finally {
-      writeFileSync(path, text);
+      kept.restore();
     }
     ctx.log(`${e.mutator} at ${e.file}:${e.line} (${e.callee}): ${status === 'killed' ? 'caught' : status}`);
     out.push(callMutant(e, status));
