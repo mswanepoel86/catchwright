@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mswanepoel86.github.io/catchwright/report.schema.json",
+  "title": "Catchwright report.json",
+  "description": "What verify writes to report.json in a run directory, version 1. Fields not listed here may appear; readers should ignore them.",
+  "type": "object",
+  "required": ["version", "plan", "verdict", "rounds"],
+  "properties": {
+    "version": { "const": 1, "description": "The version of this format. A change that breaks readers raises it." },
+    "plan": {
+      "type": "object",
+      "description": "The plan prepare wrote, as it stood for this report.",
+      "required": ["base", "sha", "runs", "skipped"],
+      "properties": {
+        "base": { "type": "string" },
+        "head": { "type": "string" },
+        "sha": { "type": "string", "description": "The commit prepare ran on." },
+        "runs": { "type": "integer", "minimum": 1, "description": "Runs in a row each kept file passed." },
+        "skipped": { "type": "array", "items": { "type": "string" }, "description": "Changed files in a known language whose build wasn't found or isn't supported." }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["kept", "dropped", "reverted", "langs", "notes", "ms"],
+      "properties": {
+        "kept": { "type": "array", "items": { "type": "string" }, "description": "Test files kept, relative to the project root." },
+        "dropped": { "type": "array", "items": { "$ref": "#/$defs/dropped" } },
+        "reverted": { "type": "array", "items": { "type": "string" }, "description": "Existing files the agent changed, which were put back." },
+        "langs": { "type": "array", "items": { "$ref": "#/$defs/langResult" } },
+        "notes": { "$ref": "#/$defs/notes" },
+        "ms": { "type": "number" }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "required": ["kind", "ms", "exit"],
+      "properties": { "kind": { "type": "string" }, "ms": { "type": "number" }, "exit": { "type": "integer" } }
+    },
+    "rounds": { "type": "integer", "minimum": 1 },
+    "challenge": { "$ref": "#/$defs/challenge" },
+    "hunt": { "type": "boolean", "description": "The agent only looked for real bugs, since the existing tests caught everything." }
+  },
+  "$defs": {
+    "status": {
+      "enum": ["killed", "timeout", "survived", "no_coverage", "error", "unsteady"],
+      "description": "killed and timeout count as caught, survived and no_coverage as missed; error and unsteady are left out of the score."
+    },
+    "mutant": {
+      "type": "object",
+      "required": ["id", "file", "line", "mutator", "status"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable across runs on the same source. Undone changes start with undo:, calls with call:." },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "mutator": { "type": "string" },
+        "replacement": { "type": "string" },
+        "status": { "$ref": "#/$defs/status" },
+        "neededToBuild": { "type": "boolean", "description": "Caught because the new tests need the change to build." },
+        "atLoad": { "type": "boolean", "description": "Runs only while the module loads; the tool may not judge it." },
+        "was": { "$ref": "#/$defs/status", "description": "For an unsteady mutant: its result on the first run." }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["tool", "ms", "mutants"],
+      "properties": { "tool": { "type": "string" }, "ms": { "type": "number" }, "mutants": { "type": "array", "items": { "$ref": "#/$defs/mutant" } } }
+    },
+    "langResult": {
+      "type": "object",
+      "required": ["lang", "before", "after", "newlyCaught", "lost"],
+      "properties": {
+        "lang": { "enum": ["typescript", "python", "java", "go", "rust"] },
+        "before": { "$ref": "#/$defs/run", "description": "The existing tests." },
+        "after": { "$ref": "#/$defs/run", "description": "The existing tests plus the kept ones." },
+        "newlyCaught": { "type": "array", "items": { "type": "string" }, "description": "Ids missed before and caught after." },
+        "lost": { "type": "array", "items": { "type": "string" }, "description": "Ids caught before and missed after; points at a flaky test." }
+      }
+    },
+    "dropped": {
+      "type": "object",
+      "required": ["file", "reason"],
+      "properties": {
+        "file": { "type": "string" },
+        "reason": { "enum": ["not-a-test", "flaky", "fails", "breaks-suite", "catches-nothing", "redundant"] },
+        "detail": { "type": "string" }
+      }
+    },
+    "notes": {
+      "type": "object",
+      "description": "What the agent wrote in notes.json. Claims, not checked facts.",
+      "required": ["criteria", "suspectedBugs", "equivalent"],
+      "properties": {
+        "criteria": { "type": "array", "items": { "type": "string" } },
+        "suspectedBugs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "why"],
+            "properties": {
+              "file": { "type": "string" },
+              "line": { "type": "integer" },
+              "why": { "type": "string" },
+              "test": { "type": "string" },
+              "check": {
+                "type": "object",
+                "required": ["status", "runs"],
+                "properties": {
+                  "status": { "enum": ["fails", "passes", "flaky", "no-build", "not-run", "missing"] },
+                  "runs": { "type": "integer" },
+                  "detail": { "type": "string" },
+                  "saved": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "equivalent": {
+          "type": "array",
+          "items": { "type": "object", "required": ["mutant", "why"], "properties": { "mutant": { "type": "string" }, "why": { "type": "string" } } }
+        },
+        "text": { "type": "string" }
+      }
+    },
+    "challenge": {
+      "type": "object",
+      "required": ["claims", "covered", "refuted", "upheld"],
+      "properties": {
+        "claims": { "type": "integer" },
+        "covered": { "type": "array", "items": { "type": "string" } },
+        "refuted": { "type": "array", "items": { "type": "string" }, "description": "Claimed mutants the new tests catch: the claim was wrong." },
+        "upheld": { "type": "array", "items": { "type": "string" }, "description": "Claimed mutants still missed." },
+        "unjudged": { "type": "array", "items": { "type": "string" }, "description": "Claimed mutants the round couldn't judge." },
+        "challenger": {
+          "type": "object",
+          "properties": { "exit": { "type": "integer" }, "timedOut": { "type": "boolean" }, "claims": { "type": "integer" } }
+        }
+      }
+    }
+  }
+}

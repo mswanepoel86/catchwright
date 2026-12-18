@@ -92,7 +92,9 @@ Everything in the notes is the agent's claim. Only the test runs are checked.
 
 ## report.json
 
-`report.json` holds the base, the head commit, the number of runs per file, the verdict with every kept, dropped and
+`report.json` starts with `"version": 1`, the version of its format, and follows the JSON Schema at
+[report.schema.json](/catchwright/report.schema.json). A change that breaks readers will raise the
+version; new fields may appear without one, so ignore fields you don't know. It holds the base, the head commit, the number of runs per file, the verdict with every kept, dropped and
 reverted file, each language's mutants before and after with their status, the agent's notes, the
 agent's time and exit status, and the challenge result. A mutant's status is one of `killed`,
 `timeout`, `survived`, `no_coverage`, `error` or `unsteady`. `killed` and `timeout` count as

@@ -27,7 +27,7 @@ export default defineConfig({
         },
         {
           label: 'Reference',
-          items: ['cli', 'configuration', 'languages', 'run-directory', 'standard', 'glossary'],
+          items: ['cli', 'configuration', 'languages', 'run-directory', 'library', 'standard', 'glossary'],
         },
         {
           label: 'Explanation',

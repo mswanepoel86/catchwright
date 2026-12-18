@@ -21,10 +21,13 @@ export interface RunSettings extends Settings {
   challenge: boolean;
 }
 
+/** The version of report.json's format; see docs/public/report.schema.json. */
+export const REPORT_VERSION = 1;
+
 export function writeReport(outDir: string, report: Report): string {
   const md = toMarkdown(report);
   writeFileSync(join(outDir, 'report.md'), md);
-  writeFileSync(join(outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(join(outDir, 'report.json'), `${JSON.stringify({ version: REPORT_VERSION, ...report }, null, 2)}\n`);
   return md;
 }
 

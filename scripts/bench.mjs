@@ -39,9 +39,19 @@ function sh(cmd, args, opts = {}) {
   return r.stdout;
 }
 
-/** The counts the benchmark compares: everything `score --json` reports per language. */
+/** What the benchmark compares: the counts `score --json` reports per language, and each mutant's id and status. */
 export function counts(entry) {
-  return { caught: entry.caught, missed: entry.missed, errors: entry.errors, unsteady: entry.unsteady };
+  const mutants = (entry.mutants ?? []).map((m) => `${m.id} ${m.status}`).sort();
+  return { caught: entry.caught, missed: entry.missed, errors: entry.errors, unsteady: entry.unsteady, mutants };
+}
+
+/** Mutants whose status differs, or that are only on one side, as "id: was -> now". */
+function mutantChanges(expected, got) {
+  const split = (lines) => new Map(lines.map((l) => [l.slice(0, l.lastIndexOf(' ')), l.slice(l.lastIndexOf(' ') + 1)]));
+  const a = split(expected);
+  const b = split(got);
+  const ids = [...new Set([...a.keys(), ...b.keys()])].sort();
+  return ids.filter((id) => a.get(id) !== b.get(id)).map((id) => `${id}: ${a.get(id) ?? 'not planted'} -> ${b.get(id) ?? 'not planted'}`);
 }
 
 /** What changed between what a case expects and what it got, in words; empty when they match. */
@@ -50,6 +60,11 @@ export function differences(expected, got) {
   const out = [];
   for (const k of ['caught', 'missed', 'errors', 'unsteady']) {
     if (expected[k] !== got[k]) out.push(`${k} ${expected[k]} -> ${got[k]}`);
+  }
+  // Same counts can hide a swap: one mutant caught instead of another.
+  if (expected.mutants) {
+    const changed = mutantChanges(expected.mutants, got.mutants ?? []);
+    if (changed.length > 0) out.push(`${changed.length} mutant(s) changed: ${changed.slice(0, 5).join('; ')}${changed.length > 5 ? '; ...' : ''}`);
   }
   return out;
 }
@@ -61,6 +76,8 @@ export function kind(expected, got) {
   if (total(expected) !== total(got)) return 'different mutants planted';
   if (got.caught < expected.caught) return 'lost a catch';
   if (got.caught > expected.caught) return 'more caught than expected';
+  const ids = (c) => (c.mutants ?? []).map((l) => l.slice(0, l.lastIndexOf(' '))).sort().join('\n');
+  if (expected.mutants && got.mutants && ids(expected) !== ids(got)) return 'different mutants planted';
   return 'different results';
 }
 

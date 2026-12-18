@@ -35,6 +35,8 @@ Version 0.1 is not on npm yet. The CLI and configuration references are checked 
 
 - [CLI reference](https://mswanepoel86.github.io/catchwright/cli/): every command and option, with defaults, output and exit status.
 - [Configuration](https://mswanepoel86.github.io/catchwright/configuration/): every key in `.catchwright.json`.
+- [Library API](https://mswanepoel86.github.io/catchwright/library/): the functions the package exports for scripts.
+- [report.json schema](https://mswanepoel86.github.io/catchwright/report.schema.json): the JSON Schema of `report.json`, version 1.
 - [Languages](https://mswanepoel86.github.io/catchwright/languages/): what each language adapter supports, and its limits.
 - [Report and run files](https://mswanepoel86.github.io/catchwright/run-directory/): the run directory, the sections of `report.md`, and the `notes.json` format.
 - [Test-writing standard](https://mswanepoel86.github.io/catchwright/standard/): the clauses the agent is briefed with, and the four gates enforced in code.
