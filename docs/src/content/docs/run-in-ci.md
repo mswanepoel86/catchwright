@@ -55,17 +55,24 @@ jobs:
       # Your project, its test runner and its mutation tool.
       - run: npm ci
 
-      # Catchwright isn't on npm yet, so install it from a clone.
+      # Catchwright isn't on npm yet, so install it from a pinned commit.
       - name: Install Catchwright
+        env:
+          # Update this commit SHA when you upgrade Catchwright.
+          CATCHWRIGHT_REF: 08edcf9ee1d66601f8748703fc8b09d65474b7d9
         run: |
-          git clone --depth 1 https://github.com/mswanepoel86/catchwright "$RUNNER_TEMP/catchwright"
+          git init "$RUNNER_TEMP/catchwright"
           cd "$RUNNER_TEMP/catchwright"
+          git remote add origin https://github.com/mswanepoel86/catchwright
+          git fetch --depth 1 origin "$CATCHWRIGHT_REF"
+          git checkout --detach FETCH_HEAD
           npm ci
           npm run build
           npm link
 
       - name: Install the agent
-        run: npm install -g @anthropic-ai/claude-code
+        # Pin the version and update it when you upgrade the agent.
+        run: npm install -g @anthropic-ai/claude-code@2.1.353
 
       - name: Check the tools
         run: catchwright doctor
@@ -86,8 +93,7 @@ jobs:
 
       - name: Upload the run directory
         if: always()
-        # Pin this to a full commit SHA, as the steps above are.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: catchwright-run
           path: .catchwright/run

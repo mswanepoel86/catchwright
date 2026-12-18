@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -36,6 +36,7 @@ test('--version, extra arguments, restore, and --root below the top level', asyn
   try {
     assert.deepEqual(await capture(['restore', '--root', root]), { code: 0, out: 'Nothing to put back.' });
     await assert.rejects(main(['score', '--root', join(root, 'src'), '--base', base], () => undefined), /--root must be the repository's top level.*pass --root/);
+    await assert.rejects(main(['doctor', '--root', join(root, 'src')], () => undefined), /--root must be the repository's top level.*pass --root/);
     write(root, 'build.gradle', 'plugins {}\n');
     const doc = await capture(['doctor', '--root', root]);
     assert.match(doc.out, /java: Gradle build found; only Maven projects are supported/);
@@ -83,6 +84,12 @@ test('challenge writes a fresh brief over a checked run and keeps the earlier ro
     const next = JSON.parse(readFileSync(join(out, 'plan.json'), 'utf8')) as { claims: unknown[]; kind: string };
     assert.deepEqual(next.claims, [{ mutant: 'src/a.js:3 Flip', why: 'same output' }]);
     assert.match(readFileSync(join(out, 'prompt.md'), 'utf8'), /Catch the bugs another agent said can't be caught/);
+    // Stranded files in plan.root stop both verify and challenge even when invoked without --root.
+    const keepDir = join(root, '.git', 'catchwright-keep');
+    mkdirSync(keepDir, { recursive: true });
+    writeFileSync(join(keepDir, '99999999-1.json'), JSON.stringify({ pid: 99999999, root, files: { 'src/a.js': Buffer.from('BEFORE\n').toString('base64') } }));
+    await assert.rejects(main(['verify', '--out', out], () => undefined), /killed before it could put back 1 file/);
+    await assert.rejects(main(['challenge', '--out', out], () => undefined), /killed before it could put back 1 file/);
   } finally {
     cleanup();
   }

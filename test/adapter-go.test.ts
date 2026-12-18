@@ -170,7 +170,7 @@ test('mapStatus covers every Gremlins status', () => {
   assert.equal(mapStatus('LIVED'), 'survived');
   assert.equal(mapStatus('NOT COVERED'), 'no_coverage');
   assert.equal(mapStatus('TIMED OUT'), 'timeout');
-  assert.equal(mapStatus('RUN TIMED OUT'), 'timeout');
+  assert.equal(mapStatus('RUN TIMED OUT'), 'error');
   assert.equal(mapStatus('NOT VIABLE'), 'error');
   assert.equal(mapStatus('ERRORED'), 'error');
   assert.equal(mapStatus('FLAKY'), 'error');

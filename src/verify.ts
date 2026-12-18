@@ -4,8 +4,9 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { ADAPTERS } from './adapters/index.js';
+import { isBoundary } from './boundary.js';
 import { exec, tailLines } from './exec.js';
-import { asideDir, keep } from './guard.js';
+import { asideDir, keep, refuseIfStranded } from './guard.js';
 import { compare, headSha, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
 import { contextFor, mutateChange, mutateSteady, suiteCommand, type LangPlan, type Plan } from './plan.js';
 import { isCaught, lost, newlyCaught, score, scoreText } from './score.js';
@@ -319,11 +320,13 @@ async function confirmBaseline(plan: Plan, opts: VerifyOptions, adapter: Adapter
   if (rechecks < 1 || ids.size === 0 || present.length === 0) return run;
   const ctx = contextFor({ ...plan, log: opts.log }, l.lang);
   const part = scope(run.mutants, ids, l.hunks ?? []);
+  const hasCalls = run.mutants.some((m) => ids.has(m.id) && isBoundary(m));
   opts.log(`${l.lang}: running the ${ids.size} credited mutant(s) against the old tests alone`);
   const reruns = await withoutFiles(plan.root, present, async () => {
     for (const a of inPlan(plan, opts)) a.forget?.(plan.root, present);
     const out: MutationRun[] = [];
-    for (let i = 0; i < rechecks; i++) out.push(await mutateChange(adapter, ctx, { changed: part.changed, hunks: part.hunks, ...(l.suiteMs ? { suiteMs: l.suiteMs } : {}) }, plan.undoLimit));
+    const call = l.callLimit && hasCalls ? { callLimit: l.callLimit } : {};
+    for (let i = 0; i < rechecks; i++) out.push(await mutateChange(adapter, ctx, { changed: part.changed, hunks: part.hunks, ...call, ...(l.suiteMs ? { suiteMs: l.suiteMs } : {}) }, plan.undoLimit));
     return out;
   });
   const alone = new Set(reruns.flatMap((r) => r.mutants.filter((m) => ids.has(m.id) && isCaught(m)).map((m) => m.id)));
@@ -471,6 +474,7 @@ async function measure(plan: Plan, opts: VerifyOptions, files: string[], suiteMs
 
 export async function verify(plan: Plan, opts: VerifyOptions): Promise<Verdict> {
   const started = Date.now();
+  refuseIfStranded(plan.root);
   await samePlace(plan);
   // Read before sortOut: an --out inside the repository mustn't lose the notes to the clean-up.
   const notes = readNotes(plan.notesPath);

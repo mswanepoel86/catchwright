@@ -472,6 +472,10 @@ test('mutate runs build, PIT and the report end to end with stand-in tools', { s
 
     const failing = { ...c, overrides: { mutate: ['/bin/sh', join(bin, 'java'), 'fail'] } };
     await assert.rejects(javaAdapter.mutate(failing, changed), /PIT failed on \. \(exit 3\)[\s\S]*PIT blew up/);
+    const truncated = join(bin, 'truncated.xml');
+    writeFileSync(truncated, '<mutations><mutation status="KILLED"><sourceFile>Main.java</sourceFile></mutation>');
+    writeFileSync(join(bin, 'java-trunc'), fakeJava(truncated), { mode: 0o755 });
+    await assert.rejects(javaAdapter.mutate({ ...c, overrides: { mutate: [join(bin, 'java-trunc')] } }, changed), /PIT failed on \./);
     assert.deepEqual(readdirSync(root).sort(), ['mvnw', 'pom.xml', 'src']);
   } finally {
     rmSync(root, { recursive: true, force: true });

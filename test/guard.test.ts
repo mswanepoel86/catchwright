@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +113,22 @@ test('files moved aside come back when the work in between throws', async () => 
       /mutation tool failed/,
     );
     assert.equal(readFileSync(join(root, 'test/a.test.js'), 'utf8'), 'kills src/a.js:1\n');
+  } finally {
+    cleanup();
+  }
+});
+
+test('restoreStranded puts back the oldest record last across PIDs and recreates missing parent directories', () => {
+  const { root, cleanup } = repo();
+  try {
+    const dir = join(root, '.git', 'catchwright-keep');
+    mkdirSync(dir, { recursive: true });
+    // PID 99999991 is numerically larger than 99999990, but older by createdAt.
+    writeFileSync(join(dir, '99999991-1.json'), JSON.stringify({ pid: 99999991, root, createdAt: 1000, files: { 'src/a.js': Buffer.from('ORIGINAL\n').toString('base64') } }));
+    writeFileSync(join(dir, '99999990-1.json'), JSON.stringify({ pid: 99999990, root, createdAt: 2000, files: { 'src/a.js': Buffer.from('MUTANT 1\n').toString('base64') } }));
+    rmSync(join(root, 'src'), { recursive: true, force: true });
+    assert.deepEqual(restoreStranded(root), ['src/a.js']);
+    assert.equal(readFileSync(join(root, 'src/a.js'), 'utf8'), 'ORIGINAL\n');
   } finally {
     cleanup();
   }

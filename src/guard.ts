@@ -2,14 +2,15 @@
 // when a run stops early: on Ctrl-C, a kill, a hang-up or a crash, and, for a run that
 // was killed outright, on the next start.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /** A record on disk of what the files looked like, for a run killed before it could put them back. */
 interface Journal {
   pid: number;
   root: string;
+  createdAt?: number;
   /** Repository-relative path to the file's bytes in base64, or null when the file didn't exist. */
   files: Record<string, string | null>;
 }
@@ -107,6 +108,7 @@ function putBack(root: string, saved: Map<string, Buffer | undefined>): void {
     if (buf === undefined) {
       if (now !== undefined) rmSync(path, { force: true });
     } else if (!now || !now.equals(buf)) {
+      mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, buf);
     }
   }
@@ -123,7 +125,7 @@ export function keep(root: string, files: string[]): Kept {
   const dir = journalDir(root);
   const record = dir ? join(dir, `${process.pid}-${id}.json`) : undefined;
   if (dir && record) {
-    const journal: Journal = { pid: process.pid, root, files: Object.fromEntries([...saved].map(([f, b]) => [f, b ? b.toString('base64') : null])) };
+    const journal: Journal = { pid: process.pid, root, createdAt: Date.now(), files: Object.fromEntries([...saved].map(([f, b]) => [f, b ? b.toString('base64') : null])) };
     mkdirSync(dir, { recursive: true });
     writeFileSync(record, JSON.stringify(journal));
   }
@@ -205,11 +207,22 @@ export function stranded(root: string): string[] {
   return [...out].sort();
 }
 
+function journalTime(path: string, journal: Journal): number {
+  if (typeof journal.createdAt === 'number') return journal.createdAt;
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 /** Puts back what a killed run left changed; returns the files written. */
 export function restoreStranded(root: string): string[] {
   const files = stranded(root);
   // Oldest record last, so a file kept twice ends with the bytes from before the first change.
-  const journals = staleJournals(root).sort((a, b) => b.path.localeCompare(a.path, undefined, { numeric: true }));
+  const journals = staleJournals(root).sort(
+    (a, b) => journalTime(b.path, b.journal) - journalTime(a.path, a.journal) || b.path.localeCompare(a.path, undefined, { numeric: true }),
+  );
   for (const { path, journal } of journals) {
     putBack(root, savedOf(journal));
     rmSync(path, { force: true });

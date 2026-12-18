@@ -47,9 +47,9 @@ export function scope(mutants: Mutant[], ids: Set<string>, hunks: Hunk[]): { cha
 
 /**
  * The first run with every rechecked mutant whose side changed on a rerun marked unsteady,
- * and, against a baseline, every mutant the old tests caught then and miss now. A credit
- * needs a rerun that confirms it: a rechecked mutant that no rerun could judge (not made,
- * didn't build) is unsteady too.
+ * and, against a baseline, every mutant the old tests caught then and miss now. Every
+ * requested rerun must confirm a credit: a rechecked mutant that any rerun couldn't judge
+ * (not made, didn't build) is unsteady too.
  */
 export function settle(run: MutationRun, reruns: MutationRun[], ids: Set<string>, before?: MutationRun): MutationRun {
   const again = reruns.map((r) => new Map(r.mutants.map((m) => [m.id, m])));
@@ -60,7 +60,7 @@ export function settle(run: MutationRun, reruns: MutationRun[], ids: Set<string>
     const first = side(m);
     const sides = again.map((r) => side(r.get(m.id)));
     const flipped = sides.some((s) => s !== 'none' && first !== 'none' && s !== first);
-    const unconfirmed = first !== 'none' && sides.length > 0 && sides.every((s) => s === 'none');
+    const unconfirmed = first !== 'none' && sides.some((s) => s === 'none');
     return flipped || unconfirmed ? { ...m, status: 'unsteady' as const, was: m.status } : m;
   });
   return { ...run, ms: run.ms + reruns.reduce((n, r) => n + r.ms, 0), mutants };
