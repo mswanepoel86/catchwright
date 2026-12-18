@@ -82,8 +82,16 @@ export interface Plan {
   hunt?: boolean;
 }
 
-export function contextFor(s: Pick<Settings, 'root' | 'timeoutMs' | 'overrides' | 'log'>, lang: Lang): AdapterContext {
-  return { root: s.root, timeoutMs: s.timeoutMs, overrides: s.overrides[lang] ?? {}, log: (m) => s.log(`[${lang}] ${m}`) };
+/** The adapter's view of a run. `changed` defaults to the plan's own changed files for the language, when the settings are a plan. */
+export function contextFor(
+  s: Pick<Settings, 'root' | 'timeoutMs' | 'overrides' | 'log'> & { langs?: Array<Pick<LangPlan, 'lang' | 'changed'>> },
+  lang: Lang,
+  changed?: string[],
+): AdapterContext {
+  const files = changed ?? s.langs?.find((l) => l.lang === lang)?.changed.map(([f]) => f);
+  const ctx: AdapterContext = { root: s.root, timeoutMs: s.timeoutMs, overrides: s.overrides[lang] ?? {}, log: (m) => s.log(`[${lang}] ${m}`) };
+  if (files) ctx.changed = files;
+  return ctx;
 }
 
 async function checkTools(adapter: Adapter, ctx: AdapterContext): Promise<void> {
@@ -169,7 +177,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
   const files = [...byAdapter.values()].flatMap((c) => [...c.keys()]);
   const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [adapter, changed] of byAdapter) {
-    const ctx = contextFor(s, adapter.lang);
+    const ctx = contextFor(s, adapter.lang, [...changed.keys()]);
     await checkTools(adapter, ctx);
     s.log(`${adapter.lang}: running the existing tests`);
     const suiteStart = Date.now();

@@ -77,6 +77,8 @@ export interface AdapterContext {
    * (files are appended); `suite` replaces only the full-suite run.
    */
   overrides: { test?: string[]; suite?: string[]; mutate?: string[] };
+  /** The change's source files in this language, repo-relative, when known: lets an adapter run only the parts of a monorepo they touch. */
+  changed?: string[];
   log: (msg: string) => void;
 }
 

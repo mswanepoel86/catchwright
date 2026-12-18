@@ -18,6 +18,7 @@ import {
   packageManager,
   parseStrykerReport,
   readProject,
+  repoRelative,
   runnerArgs,
   runPrefix,
   strykerConfig,
@@ -27,6 +28,8 @@ import {
   typeCheckGlob,
   typescriptAdapter as adapter,
   usesPnp,
+  workspaceCommand,
+  workspaceScope,
 } from '../src/adapters/typescript.js';
 import type { StrykerReport } from '../src/adapters/typescript.js';
 import type { AdapterContext } from '../src/types.js';
@@ -436,4 +439,83 @@ test('testGuide names the new file, the existing style and how to run it', () =>
 test('adapter identity', () => {
   assert.equal(adapter.lang, 'typescript');
   assert.equal(adapter.mutationTool, 'StrykerJS');
+});
+
+/** A small pnpm workspace: two vitest packages and one that needs services to test. */
+function workspace(pm = 'pnpm@10.0.0', extra: Record<string, string> = {}): string {
+  return project({
+    'package.json': pkg({ name: 'w', packageManager: pm, scripts: { test: 'pnpm -r test' }, devDependencies: { vitest: '5' }, ...(pm.startsWith('pnpm') ? {} : { workspaces: ['packages/*'] }) }),
+    ...(pm.startsWith('pnpm') ? { 'pnpm-workspace.yaml': 'packages:\n  - packages/*\n' } : {}),
+    'packages/ai/package.json': pkg({ name: 'ai', scripts: { test: 'vitest run' } }),
+    'packages/web/package.json': pkg({ name: 'web', scripts: { test: 'vitest run' } }),
+    'packages/api/package.json': pkg({ name: 'api', scripts: { test: 'emulators:exec "vitest run"' } }),
+    'tools/x.ts': '',
+    ...extra,
+  });
+}
+
+test('workspaceScope: the touched packages, each with its runner; none outside a workspace', () => {
+  const root = workspace();
+  assert.deepEqual(workspaceScope(root, ['packages/web/src/a.ts', 'packages/ai/src/b.ts', 'packages/ai/src/c.ts']), [
+    { dir: 'packages/ai', runner: 'vitest', vmModules: false },
+    { dir: 'packages/web', runner: 'vitest', vmModules: false },
+  ]);
+  assert.equal(workspaceScope(root, ['tools/x.ts']), undefined, 'a file outside every package runs from the root');
+  assert.equal(workspaceScope(root, []), undefined);
+  assert.equal(workspaceScope(root, undefined), undefined);
+  const single = project({ 'package.json': pkg({ scripts: { test: 'vitest run' } }), 'lib/package.json': pkg({}) });
+  assert.equal(workspaceScope(single, ['lib/a.ts']), undefined, 'not a workspace');
+});
+
+test('workspaceCommand: the suite runs only touched packages, a file runs in its package', () => {
+  const root = workspace();
+  const p = readProject(root);
+  assert.ok(p);
+  const one = workspaceCommand({ ...ctxFor(root), changed: ['packages/ai/src/b.ts'] }, p);
+  assert.deepEqual(one?.argv, ['pnpm', 'exec', 'vitest', 'run', '--passWithNoTests']);
+  assert.equal(one?.cwd, join(root, 'packages/ai'));
+  const two = workspaceCommand({ ...ctxFor(root), changed: ['packages/web/a.ts', 'packages/ai/b.ts'] }, p);
+  assert.deepEqual(two?.argv, ['pnpm', '--filter', './packages/ai', '--filter', './packages/web', 'exec', 'vitest', 'run', '--passWithNoTests']);
+  assert.equal(two?.cwd, root);
+  const file = workspaceCommand(ctxFor(root), p, ['packages/ai/src/b.test.ts']);
+  assert.deepEqual(file?.argv, ['pnpm', 'exec', 'vitest', 'run', 'src/b.test.ts']);
+  assert.equal(file?.cwd, join(root, 'packages/ai'));
+  assert.equal(workspaceCommand(ctxFor(root), p, ['packages/ai/a.test.ts', 'packages/web/b.test.ts']), undefined);
+  assert.equal(workspaceCommand(ctxFor(root), p), undefined, 'no changed files known: run from the root');
+  // the adapter itself, and an override that wins
+  assert.equal(adapter.testCommand({ ...ctxFor(root), changed: ['packages/ai/b.ts'] }).cwd, join(root, 'packages/ai'));
+  const own = adapter.testCommand({ ...ctxFor(root, { test: ['make', 'test'] }), changed: ['packages/ai/b.ts'] });
+  assert.deepEqual([own.argv, own.cwd], [['make', 'test'], root]);
+});
+
+test('workspaceCommand: npm names workspaces, yarn with two packages falls back to the root', () => {
+  const npmRoot = workspace('npm@10.0.0');
+  const np = readProject(npmRoot);
+  assert.ok(np);
+  const two = workspaceCommand({ ...ctxFor(npmRoot), changed: ['packages/ai/a.ts', 'packages/web/b.ts'] }, np);
+  assert.deepEqual(two?.argv, ['npm', 'exec', '--workspace=packages/ai', '--workspace=packages/web', '--', 'vitest', 'run', '--passWithNoTests']);
+  const yarnRoot = workspace('yarn@4.0.0');
+  const yp = readProject(yarnRoot);
+  assert.ok(yp);
+  assert.equal(workspaceCommand({ ...ctxFor(yarnRoot), changed: ['packages/ai/a.ts', 'packages/web/b.ts'] }, yp), undefined);
+  assert.equal(workspaceCommand({ ...ctxFor(yarnRoot), changed: ['packages/ai/a.ts'] }, yp)?.cwd, join(yarnRoot, 'packages/ai'));
+});
+
+test('workspaceCommand: mixed runners fall back; jest on ESM keeps its node flag', () => {
+  const root = workspace('pnpm@10.0.0', {
+    'packages/old/package.json': pkg({ name: 'old', type: 'module', scripts: { test: 'node --experimental-vm-modules node_modules/.bin/jest' } }),
+  });
+  const p = readProject(root);
+  assert.ok(p);
+  assert.equal(workspaceCommand({ ...ctxFor(root), changed: ['packages/ai/a.ts', 'packages/old/b.ts'] }, p), undefined);
+  const jest = workspaceCommand({ ...ctxFor(root), changed: ['packages/old/b.ts'] }, p);
+  assert.deepEqual(jest?.argv, ['pnpm', 'exec', 'jest', '--ci', '--passWithNoTests']);
+  assert.equal(jest?.env?.NODE_OPTIONS, '--experimental-vm-modules');
+});
+
+test('repoRelative: names Stryker gave relative to a package become absolute', () => {
+  const report: StrykerReport = { projectRoot: '/r/packages/ai', files: { 'src/a.ts': { mutants: [] }, '/abs/b.ts': { mutants: [] } } };
+  const out = repoRelative(report, '/r/packages/ai');
+  assert.deepEqual(Object.keys(out.files), ['/r/packages/ai/src/a.ts', '/abs/b.ts']);
+  assert.equal(out.projectRoot, undefined);
 });

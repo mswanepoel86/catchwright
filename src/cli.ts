@@ -151,7 +151,7 @@ async function scoreOnly(s: Settings, print: (t: string) => void): Promise<void>
   const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [a, changed] of byAdapter) {
     const hunks = undoable(a, all).filter((h) => changed.has(h.file));
-    const sc = score((await mutateSteady(a, contextFor(s, a.lang), { changed: [...changed], hunks }, s.undoLimit, s.rechecks)).mutants);
+    const sc = score((await mutateSteady(a, contextFor(s, a.lang, [...changed.keys()]), { changed: [...changed], hunks }, s.undoLimit, s.rechecks)).mutants);
     const shaky = sc.unsteady > 0 ? `; ${sc.unsteady} more gave a different result when run again and are left out` : '';
     print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})${shaky}`);
   }

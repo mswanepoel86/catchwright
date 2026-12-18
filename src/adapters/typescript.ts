@@ -41,6 +41,7 @@ export interface PackageJson {
   devDependencies?: Record<string, string>;
   packageManager?: string;
   jest?: unknown;
+  workspaces?: unknown;
 }
 
 export interface JsProject {
@@ -119,11 +120,84 @@ export function runnerArgs(runner: Runner, files?: string[]): { base: string[]; 
 function testCommand(ctx: AdapterContext, files?: string[]): Cmd {
   const p = readProject(ctx.root);
   if (!p?.runner) return withOverride(ctx, 'test', ['npm', 'test', '--'], files ?? []);
+  const scoped = ctx.overrides.test?.length ? undefined : workspaceCommand(ctx, p, files);
+  if (scoped) return scoped;
   const { base, extra } = runnerArgs(p.runner, files);
   const cmd = withOverride(ctx, 'test', [...runPrefix(p.pm), ...base], extra);
   const env: Record<string, string> = { CI: '1' };
   if (p.vmModules) env.NODE_OPTIONS = '--experimental-vm-modules';
   return { ...cmd, env };
+}
+
+// ---- workspaces ----
+
+/** A pnpm, npm, yarn or bun workspace root. */
+export function isWorkspace(root: string, pkg: PackageJson): boolean {
+  return has(root, 'pnpm-workspace.yaml') || pkg.workspaces !== undefined;
+}
+
+/** One workspace package a change touches, with the runner its own tests use. */
+export interface PackageScope {
+  dir: string;
+  runner: Runner;
+  vmModules: boolean;
+}
+
+/**
+ * In a workspace, the packages that hold `files`, each with its own runner (the root's when the
+ * package names none). Undefined when the repo is not a workspace or a file sits outside every
+ * package: then everything runs from the root, as in a single-package repo.
+ */
+export function workspaceScope(root: string, files: string[] | undefined): PackageScope[] | undefined {
+  const p = readProject(root);
+  if (!p || !files || files.length === 0 || !isWorkspace(root, p.pkg)) return undefined;
+  const exists = (f: string): boolean => existsSync(join(root, f));
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const dir = packageDir(f, exists);
+    if (dir === undefined) return undefined;
+    dirs.add(dir);
+  }
+  const out: PackageScope[] = [];
+  for (const dir of [...dirs].sort()) {
+    const own = readProject(join(root, dir));
+    const runner = own?.runner ?? p.runner;
+    if (!runner) return undefined;
+    out.push({ dir, runner, vmModules: own?.vmModules ?? p.vmModules });
+  }
+  return out;
+}
+
+/** Files under `dir`, made relative to it. */
+function within(dir: string, files: string[]): string[] {
+  return files.map((f) => f.slice(dir.length + 1));
+}
+
+/**
+ * The test command in a workspace: run in the touched package's own folder, with its own runner
+ * config, so a package that needs services (an emulator, a database) is left out unless the
+ * change touches it. Test files run in their package; the suite runs every touched package.
+ * Packages with no tests pass. Undefined means: run from the root as usual.
+ */
+export function workspaceCommand(ctx: AdapterContext, p: JsProject, files?: string[]): Cmd | undefined {
+  const scope = workspaceScope(ctx.root, files ?? ctx.changed);
+  if (!scope || scope.length === 0) return undefined;
+  const env = (vm: boolean): Record<string, string> => (vm ? { CI: '1', NODE_OPTIONS: '--experimental-vm-modules' } : { CI: '1' });
+  if (files) {
+    if (scope.length !== 1) return undefined;
+    const s = scope[0] as PackageScope;
+    const { base, extra } = runnerArgs(s.runner, within(s.dir, files));
+    return { argv: [...runPrefix(p.pm), ...base, ...extra], cwd: join(ctx.root, s.dir), timeoutMs: ctx.timeoutMs, env: env(s.vmModules) };
+  }
+  const runner = scope[0]?.runner as Runner;
+  if (scope.some((s) => s.runner !== runner)) return undefined;
+  const base = [...runnerArgs(runner).base, '--passWithNoTests'];
+  const vm = scope.some((s) => s.vmModules);
+  const at = (argv: string[], cwd: string): Cmd => ({ argv, cwd, timeoutMs: ctx.timeoutMs, env: env(vm) });
+  if (scope.length === 1) return at([...runPrefix(p.pm), ...base], join(ctx.root, (scope[0] as PackageScope).dir));
+  if (p.pm === 'pnpm') return at(['pnpm', ...scope.flatMap((s) => ['--filter', `./${s.dir}`]), 'exec', ...base], ctx.root);
+  if (p.pm === 'npm') return at(['npm', 'exec', ...scope.map((s) => `--workspace=${s.dir}`), '--', ...base], ctx.root);
+  return undefined;
 }
 
 // ---- Stryker configuration ----
@@ -311,28 +385,56 @@ async function mutate(ctx: AdapterContext, changed: ChangedLines): Promise<Mutat
   const project = readProject(ctx.root);
   if (targets.size === 0) return { tool: 'StrykerJS', ms: 0, mutants: [] };
   if (!project?.runner) throw new Error('StrykerJS: no vitest or jest set up in package.json; Catchwright v0.1 supports those two runners');
-  const files = [...targets.keys()];
+  const scope = ctx.overrides.mutate?.length ? undefined : workspaceScope(ctx.root, [...targets.keys()]);
+  const parts: Array<{ dir: string; runner: Runner; vmModules: boolean }> = scope ?? [{ dir: '', runner: project.runner, vmModules: project.vmModules }];
+  const mutants: Mutant[] = [];
+  let tool = 'StrykerJS';
+  for (const part of parts) {
+    const mine = new Map([...targets].filter(([f]) => part.dir === '' || f.startsWith(`${part.dir}/`)));
+    const report = await stryker(ctx, project.pm, part, mine);
+    mutants.push(...onChangedLines(parseStrykerReport(report, ctx.root), mine));
+    tool = toolName(report);
+  }
+  return { tool, ms: Date.now() - started, mutants };
+}
+
+/**
+ * One StrykerJS run in place, from the repo root or from one workspace package's folder.
+ * File names in the report are made repo-relative.
+ */
+async function stryker(ctx: AdapterContext, pm: PackageManager, part: { dir: string; runner: Runner; vmModules: boolean }, targets: ChangedLines): Promise<StrykerReport> {
+  const cwd = part.dir === '' ? ctx.root : join(ctx.root, part.dir);
+  const local = new Map([...targets].map(([f, lines]) => [part.dir === '' ? f : f.slice(part.dir.length + 1), lines]));
+  const files = [...local.keys()];
   const tmp = mkdtempSync(join(tmpdir(), 'catchwright-stryker-'));
-  const guard = guardTree(ctx.root, files);
+  const guards = [guardTree(ctx.root, [...targets.keys()]), ...(cwd === ctx.root ? [] : [guardTree(cwd, [])])];
   try {
-    const plan = { runner: project.runner, mutate: mutatePatterns(targets), files, tmp, vmModules: project.vmModules };
-    const config = strykerConfig(await loadStrykerConfig(ctx.root, ctx.log), plan);
+    const plan = { runner: part.runner, mutate: mutatePatterns(local), files, tmp, vmModules: part.vmModules };
+    const from = STRYKER_CONFIGS.some((n) => existsSync(join(cwd, n))) ? cwd : ctx.root;
+    const config = strykerConfig(await loadStrykerConfig(from, ctx.log), plan);
     const configPath = join(tmp, 'stryker.config.json');
     writeFileSync(configPath, JSON.stringify(config, null, 1));
-    const cmd = withOverride(ctx, 'mutate', [...runPrefix(project.pm), 'stryker', 'run'], [configPath]);
-    ctx.log(`StrykerJS on ${plan.mutate.length} line range(s) in ${files.length} file(s)`);
+    const cmd = { ...withOverride(ctx, 'mutate', [...runPrefix(pm), 'stryker', 'run'], [configPath]), cwd };
+    const where = part.dir === '' ? '' : ` in ${part.dir}`;
+    ctx.log(`StrykerJS on ${plan.mutate.length} line range(s) in ${files.length} file(s)${where}`);
     const r = await exec({ ...cmd, env: { CI: '1' } });
     const report = readJson<StrykerReport>(join(tmp, 'mutation.json'));
     if (!report) {
       const why = r.timedOut ? `timed out after ${ctx.timeoutMs} ms` : `exited with ${r.code} and wrote no report`;
-      throw new Error(`StrykerJS ${why}:\n${tailLines(r)}`);
+      throw new Error(`StrykerJS${where} ${why}:\n${tailLines(r)}`);
     }
-    const mutants = onChangedLines(parseStrykerReport(report, ctx.root), targets);
-    return { tool: toolName(report), ms: Date.now() - started, mutants };
+    return repoRelative(report, report.projectRoot ?? cwd);
   } finally {
-    guard.restore();
+    for (const g of guards) g.restore();
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** Stryker names files relative to where it ran; make them absolute so they read back repo-relative. */
+export function repoRelative(report: StrykerReport, ranIn: string): StrykerReport {
+  const files = Object.fromEntries(Object.entries(report.files).map(([name, data]) => [isAbsolute(name) ? name : join(ranIn, name), data]));
+  const { projectRoot: _drop, ...rest } = report;
+  return { ...rest, files };
 }
 
 // ---- tools ----
@@ -492,7 +594,11 @@ function testGuide(root: string, sources: string[]): string {
     'Keep the .test. or .spec. part of the file name, so the runner picks the file up.',
   );
   const first = picks[0];
-  if (first) lines.push('', `Run one file: ${testCommand(ctx, [first.path]).argv.join(' ')}`);
+  if (first) {
+    const c = testCommand(ctx, [first.path]);
+    const cd = c.cwd === root ? '' : `cd ${relative(root, c.cwd).split(sep).join('/')} && `;
+    lines.push('', `Run one file: ${cd}${c.argv.join(' ')}`);
+  }
   return lines.join('\n');
 }
 
