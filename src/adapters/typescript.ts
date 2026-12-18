@@ -411,8 +411,24 @@ function extOf(file: string): string {
   return /\.[^./]+$/.exec(file)?.[0] ?? '.ts';
 }
 
-/** Where a test for `source` goes: next to its existing test, else by the repo's majority layout. */
-export function suggestTestPath(source: string, tests: string[], exists: (f: string) => boolean): { path: string; existing?: string } {
+/** The nearest folder above `source`, below the repo root, with its own package.json: a workspace package. */
+export function packageDir(source: string, exists: (f: string) => boolean): string | undefined {
+  const parts = NAME.dir(source).split('/').filter((p) => p !== '');
+  for (let i = parts.length; i > 0; i--) {
+    const dir = parts.slice(0, i).join('/');
+    if (exists(`${dir}/package.json`)) return dir;
+  }
+  return undefined;
+}
+
+/**
+ * Where a test for `source` goes: next to its existing test, else by the majority layout. In a
+ * workspace, only the source's own package counts, so `index.ts` is never sent to another
+ * package's `index.test.ts`.
+ */
+export function suggestTestPath(source: string, all: string[], exists: (f: string) => boolean): { path: string; existing?: string } {
+  const pkg = packageDir(source, exists);
+  const tests = pkg === undefined ? all : all.filter((t) => t.startsWith(`${pkg}/`));
   const s = stem(source);
   const dir = NAME.dir(source);
   const existing = tests.find((t) => stem(t) === s && NAME.dir(t) === dir) ?? tests.find((t) => stem(t) === s);

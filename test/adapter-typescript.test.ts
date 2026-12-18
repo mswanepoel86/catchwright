@@ -14,6 +14,7 @@ import {
   mutatePatterns,
   mutateTargets,
   owns,
+  packageDir,
   packageManager,
   parseStrykerReport,
   readProject,
@@ -371,6 +372,19 @@ test('suggestTestPath sits next to the existing test and never reuses a name', (
     existing: 'src/math/maxBy.spec.ts',
   });
   assert.deepEqual(suggestTestPath('src/math/minBy.ts', tests, () => false), { path: 'src/math/minBy.spec.ts' });
+});
+
+test('suggestTestPath in a workspace keeps to the source package', () => {
+  const tests = ['packages/shared/src/index.test.ts', 'packages/ai/src/retry.test.ts', 'apps/web/__tests__/a.test.ts'];
+  const pkgs = new Set(['packages/shared/package.json', 'packages/ai/package.json', 'apps/web/package.json']);
+  const exists = (f: string): boolean => pkgs.has(f);
+  assert.deepEqual(suggestTestPath('packages/ai/src/index.ts', tests, exists), { path: 'packages/ai/src/index.test.ts' });
+  assert.deepEqual(suggestTestPath('packages/shared/src/index.ts', tests, (f) => exists(f) || tests.includes(f)), {
+    path: 'packages/shared/src/index.catchwright.test.ts',
+    existing: 'packages/shared/src/index.test.ts',
+  });
+  assert.equal(suggestTestPath('apps/web/src/x.ts', tests, exists).path, 'apps/web/__tests__/x.test.ts');
+  assert.equal(packageDir('top.ts', exists), undefined);
 });
 
 test('suggestTestPath follows the repo layout: __tests__, a top-level test dir, or colocated', () => {
