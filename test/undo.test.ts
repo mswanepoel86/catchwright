@@ -75,7 +75,12 @@ test('joinHunks makes one region of edits a few lines apart, filling the gap fro
 
 test('a region that only touches comments and blank lines is not worth undoing', () => {
   assert.equal(onlyComments({ file: 'a.ts', start: 1, newLines: ['// new note', '', 'x = 1'], oldLines: ['x = 1'] }), true);
-  assert.equal(onlyComments({ file: 'a.py', start: 1, newLines: ['# why', 'x = 1  '], oldLines: ['  x = 1'] }), true);
+  assert.equal(onlyComments({ file: 'a.py', start: 1, newLines: ['# why', 'x = 1  '], oldLines: ['x = 1'] }), true);
+  assert.equal(onlyComments({ file: 'a.py', start: 1, newLines: ['        c()'], oldLines: ['    c()'] }), false, 'in Python, indentation is code');
+  assert.equal(onlyComments({ file: 'a.rs', start: 1, newLines: ['*p = 2;'], oldLines: ['*p = 1;'] }), false, 'a dereference is not a comment');
+  assert.equal(onlyComments({ file: 'a.java', start: 1, newLines: ['--i;'], oldLines: ['i--;'] }), false, 'a decrement is not a comment');
+  assert.equal(onlyComments({ file: 'a.ts', start: 1, newLines: ['#count = 2;'], oldLines: ['#count = 1;'] }), false, 'a private field is not a comment');
+  assert.equal(onlyComments({ file: 'a.go', start: 1, newLines: [' * new wording', ' */'], oldLines: [' * old wording', ' */'] }), true, 'block comment lines');
   assert.equal(onlyComments({ file: 'a.rs', start: 1, newLines: ['#[inline]', 'fn f() {}'], oldLines: ['fn f() {}'] }), false, 'a Rust attribute is code');
   assert.equal(onlyComments({ file: 'a.ts', start: 1, newLines: ['x = 2'], oldLines: ['x = 1'] }), false);
 });

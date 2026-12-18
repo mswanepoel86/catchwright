@@ -69,7 +69,7 @@ directly, never through a shell, so quotes, pipes and `&&` have no special meani
 | Key | Replaces | Notes |
 |---|---|---|
 | `languages.<lang>.test` | The test command. | Catchwright appends the test files or packages it wants to run. Without a `suite` entry, the full suite runs this command with nothing appended. |
-| `languages.<lang>.suite` | Only the full-suite run. | Use it when part of the suite can't run on this machine, for example tests that need the internet. It must pass before any change. |
+| `languages.<lang>.suite` | The full-suite run, and the runs that judge undone changes and calls. | Use it when part of the suite can't run on this machine, for example tests that need the internet. It must pass before any change. The mutation tool still runs the tests its own way: to narrow those too, set `test` (Python) or `mutate`. |
 | `languages.<lang>.mutate` | The program that starts the mutation tool. | Catchwright still appends the arguments it needs, such as the changed lines and an output file. |
 
 Each command runs in the project root.

@@ -200,18 +200,29 @@ are credited with, or one they seem to have lost, the outcome rests on luck.
 
 So when it checks the new tests, Catchwright runs again just the mutants they
 are credited with catching: the ones the baseline missed and the new run caught.
-The rerun covers only their lines, so it costs a fraction of the first run. A
-mutant whose result changes is marked unsteady, left out of the score, and
-counted in the report, which points at a flaky test.
+It runs them twice over: once more with the new tests, and once with the new test
+files moved out of the tree, so only the old tests run. The reruns cover only
+their lines, so they cost a fraction of the first run. A mutant is marked
+unsteady, left out of the score and counted in the report when its result
+changes, when no rerun could judge it (it errored or wasn't made), or when the
+old tests catch it on their own. That last case means the baseline missed it by
+chance, so the catch isn't the new tests'.
 
 A mutant the existing tests caught on the baseline and miss once the new tests
 are added needs no rerun. The same existing tests ran both times, so they already
 disagree with themselves, and it is left out the same way.
 
-Timeouts are not rerun on their own. Most are real hangs, where the planted bug
-makes the code loop forever, and a rerun would wait out the whole limit again.
-The baseline is not rerun either, so a mutant the existing tests caught there by
-chance is never shown to the agent.
+A timeout counts as caught, as it does in StrykerJS and PIT: the planted bug made
+the tests hang. Timeouts that aren't credited to the new tests are not rerun,
+since most are real hangs and a rerun would wait out the whole limit again. The
+report says how many of the new catches were timeouts, and how many came from
+the new tests needing the change just to build. The time limit for undone
+changes and calls follows the slower of the two suites, old and new, so a slow
+new test doesn't turn every undo into a timeout.
+
+The baseline is not rerun on its own, so a mutant the existing tests caught there
+by chance is never shown to the agent. `score` has no baseline at all, so it
+takes no `--rechecks`.
 
 One recheck is the default. `--rechecks 2` makes a flaky mutant more likely to
 show itself, at the cost of another short run; `--rechecks 0` turns it off. A

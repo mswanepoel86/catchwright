@@ -56,11 +56,12 @@ async function challengeRound(s: RunSettings, plan: Plan, last: Verdict): Promis
   const r = await runAgent(s.agent, { root: next.root, promptPath: next.promptPath, dir: s.outDir });
   if (r.code !== 0 || r.timedOut) s.log(`the challenge agent ${r.timedOut ? 'timed out' : `exited with ${r.code}`}; checking whatever it wrote:\n${tailLines(r, 10)}`);
   const verdict = await verify(next, { outDir: s.outDir, prune: s.prune, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
-  const result = judge(claims, next.langs.map((l) => l.before), verdict.langs.map((l) => l.after));
-  // What the challenger still claims; if it said nothing, the first claims minus those proved wrong.
-  const upheld = next.langs.flatMap((l) => l.before.mutants).filter((m) => result.upheld.includes(m.id));
   const again = verdict.notes.equivalent;
-  const standing = again.length > 0 ? again : claims.filter((c) => upheld.some((m) => claimFor(m, [c]) !== undefined));
+  const result = { ...judge(claims, next.langs.map((l) => l.before), verdict.langs.map((l) => l.after)), challenger: { exit: r.code, timedOut: r.timedOut, claims: again.length } };
+  // What the challenger still claims; if it said nothing, the first claims minus those proved wrong.
+  const before = next.langs.flatMap((l) => l.before.mutants);
+  const upheld = before.filter((m) => result.upheld.includes(m.id));
+  const standing = again.length > 0 ? again : claims.filter((c) => upheld.some((m) => claimFor(m, [c], before) !== undefined));
   return { verdict, result, standing, ms: r.ms };
 }
 

@@ -33,17 +33,19 @@ test('scope: only the lines and undone regions that hold the mutants', () => {
   assert.deepEqual(scope([m('undo:*', 'killed', { mutator: 'ChangeUndone' })], new Set(['undo:*']), [h1, h2]).hunks, [h1, h2]);
 });
 
-test('settle: a result that changes side is unsteady and left out of the score', () => {
-  const first = run(m('a', 'killed'), m('b', 'timeout'), m('c', 'killed'), m('d', 'survived'), m('e', 'killed'));
-  const again = run(m('a', 'survived'), m('b', 'timeout'), m('c', 'error'), m('d', 'survived'));
-  const out = settle(first, [again], new Set(['a', 'b', 'c', 'e']));
-  assert.deepEqual(out.mutants.map((x) => x.status), ['unsteady', 'timeout', 'killed', 'survived', 'killed']);
+test('settle: a result that changes side, or that no rerun confirms, is unsteady and left out of the score', () => {
+  const first = run(m('a', 'killed'), m('b', 'timeout'), m('c', 'killed'), m('d', 'survived'), m('e', 'killed'), m('f', 'killed'));
+  const again = run(m('a', 'survived'), m('b', 'timeout'), m('c', 'error'), m('d', 'survived'), m('f', 'killed'));
+  const twice = run(m('c', 'error'), m('e', 'killed'));
+  const out = settle(first, [again, twice], new Set(['a', 'b', 'c', 'e', 'f']));
+  // a flips; c is never confirmed (both reruns errored); e is confirmed by the second rerun.
+  assert.deepEqual(out.mutants.map((x) => x.status), ['unsteady', 'timeout', 'unsteady', 'survived', 'killed', 'killed']);
   assert.equal(out.mutants[0]?.was, 'killed');
-  assert.equal(out.ms, 20);
+  assert.equal(out.ms, 30);
   const sc = score(out.mutants);
-  assert.deepEqual([sc.caught, sc.missed, sc.errors, sc.unsteady], [3, 1, 0, 1]);
-  assert.equal(scoreText(sc), '3 of 4 mutants; 1 gave a different result when run again');
-  assert.equal(scoreText({ ...sc, errors: 2 }), "3 of 4 mutants; 2 more couldn't be built or run; 1 gave a different result when run again");
+  assert.deepEqual([sc.caught, sc.missed, sc.errors, sc.unsteady], [3, 1, 0, 2]);
+  assert.equal(scoreText(sc), '3 of 4 mutants; 2 gave a different result when run again');
+  assert.equal(scoreText({ ...sc, errors: 2 }), "3 of 4 mutants; 2 more couldn't be built or run; 2 gave a different result when run again");
 });
 
 test('settle: a mutant the old tests caught and now miss is unsteady without a rerun', () => {

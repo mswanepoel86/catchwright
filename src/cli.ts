@@ -182,7 +182,8 @@ export interface ScoreEntry {
   mutants: { id: string; status: string }[];
 }
 
-async function scoreOnly(s: Settings, print: (t: string) => void, json = false): Promise<void> {
+async function scoreOnly(s: Settings, print: (t: string) => void, json = false, rechecks = false): Promise<void> {
+  if (rechecks) throw new UsageError('score has no baseline to recheck against; --rechecks applies to run, prepare and verify');
   await requireTopLevel(s.root);
   const { byAdapter } = route(s.root, await changedLines(s.root, s.base, s.head));
   const out: ScoreEntry[] = [];
@@ -288,7 +289,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
       return 0;
     }
     case 'score':
-      await scoreOnly(s, print, v.json === true);
+      await scoreOnly(s, print, v.json === true, v.rechecks !== undefined);
       return 0;
     case 'doctor':
       return doctor(s, print);

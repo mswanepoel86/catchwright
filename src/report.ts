@@ -38,6 +38,12 @@ export function challengeLines(c: ChallengeResult): string[] {
   if (c.covered.length === 0) return ['', '### Challenge', '', `The agent made ${c.claims} claim(s) that a mutant can't be caught, but none named a mutant that was still missed, so nothing was tested.`];
   const wrong = c.refuted.length;
   const said = `The agent said ${c.covered.length} surviving mutant(s) can't be caught. A second agent tried to catch them:`;
+  const ch = c.challenger;
+  const quiet = ch && (ch.timedOut ? 'timed out' : ch.exit !== 0 ? `exited with ${ch.exit}` : ch.claims === 0 ? 'made no claim of its own' : undefined);
+  const still = quiet
+    ? `- ${c.upheld.length} are still missed. The second agent ${quiet}, so only the first agent says they can't be caught. Still unchecked: read the reasons below.`
+    : `- ${c.upheld.length} are still missed; both agents now say they can't be caught. Still unchecked: read the reasons below.`;
+  const unjudged = (c.unjudged ?? []).length;
   return [
     '',
     '### Challenge',
@@ -45,7 +51,8 @@ export function challengeLines(c: ChallengeResult): string[] {
     said,
     '',
     `- ${wrong} were caught after all, so those claims were wrong.`,
-    `- ${c.upheld.length} are still missed; both agents now say they can't be caught. Still unchecked: read the reasons below.`,
+    still,
+    ...(unjudged > 0 ? [`- ${unjudged} couldn't be judged this time (an error, or a different result on a rerun).`] : []),
   ];
 }
 
@@ -160,6 +167,25 @@ export function suspectedLines(v: Verdict, runs: number): string[] {
   return out;
 }
 
+/**
+ * How the newly caught were caught, when not all by a failing test: a time limit (the tests
+ * hung on the mutant), or the new tests needing the change just to build.
+ */
+export function howCaughtLines(v: Verdict): string[] {
+  let hung = 0;
+  let build = 0;
+  for (const l of v.langs) {
+    const fresh = new Set(l.newlyCaught);
+    for (const m of l.after.mutants) {
+      if (!fresh.has(m.id)) continue;
+      if (m.status === 'timeout') hung++;
+      else if (m.neededToBuild) build++;
+    }
+  }
+  const parts = [...(hung > 0 ? [`${hung} by a time limit (the tests hung on the mutant)`] : []), ...(build > 0 ? [`${build} because the new tests need the change to build`] : [])];
+  return parts.length === 0 ? [] : ['', `Of the newly caught, ${parts.join(' and ')}.`];
+}
+
 /** Mutants left out of the score because their result changed when run again. */
 export function unsteadyLines(v: Verdict): string[] {
   const ids = new Set<string>();
@@ -180,6 +206,7 @@ export function toMarkdown(r: Report): string {
     '| Language | Caught before | Caught after | Newly caught |',
     '|---|---|---|---|',
     ...v.langs.map(row),
+    ...howCaughtLines(v),
     ...undoLines(v),
     ...callLines(v),
   ];

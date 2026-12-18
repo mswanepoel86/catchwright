@@ -31,4 +31,4 @@ description: The terms used across the Catchwright docs, each in a sentence or t
 | Suspected bug | A place where the agent thinks the code is wrong. A suspicion is backed when the agent's test for it fails on the current code. |
 | Survivor | A mutant the tests miss. |
 | Undo | Putting one changed region back to its old code and running the suite. If every test still passes, the change is untested. Each undo counts as one more mutant. |
-| Unsteady | A mutant whose result changed when it was run again. It is left out of the score. |
+| Unsteady | A mutant whose result changed when it was run again, that no rerun could judge, or that the old tests caught on their own on a rerun. It is left out of the score. |

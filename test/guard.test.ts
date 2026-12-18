@@ -106,7 +106,7 @@ test('files moved aside come back when the work in between throws', async () => 
   const { root, cleanup } = repo();
   try {
     await assert.rejects(
-      withoutFiles(root, join(root, '.catchwright', 'aside'), ['test/a.test.js'], () => {
+      withoutFiles(root, ['test/a.test.js'], () => {
         assert.equal(existsSync(join(root, 'test/a.test.js')), false);
         return Promise.reject(new Error('mutation tool failed'));
       }),

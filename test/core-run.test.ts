@@ -248,7 +248,7 @@ test('a challenge round hands the "can\'t be caught" claims to a fresh agent and
       "} else writeFileSync('test/r2.test.js', 'kills src/a.js:3\\n');",
     ].join('\n'));
     const { report, markdown } = await run({ ...settings(root, base, out), rounds: 1, prune: false, challenge: true, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
-    assert.deepEqual(report.challenge, { claims: 1, covered: ['src/a.js:3'], refuted: ['src/a.js:3'], upheld: [] });
+    assert.deepEqual(report.challenge, { claims: 1, covered: ['src/a.js:3'], refuted: ['src/a.js:3'], upheld: [], unjudged: [], challenger: { exit: 0, timedOut: false, claims: 0 } });
     assert.deepEqual(report.verdict.kept, ['test/r1.test.js', 'test/r2.test.js']);
     assert.deepEqual(report.verdict.notes.equivalent, [], 'a claim proved wrong is dropped');
     assert.match(markdown, /1 were caught after all/);
@@ -259,7 +259,7 @@ test('a challenge round hands the "can\'t be caught" claims to a fresh agent and
   }
 });
 
-test('a challenge that catches nothing keeps the claim, now made by two agents', async () => {
+test('a challenge that catches nothing keeps the claim, but a challenger that failed doesn\'t count as agreeing', async () => {
   const { root, base, cleanup } = repo();
   const scratch = mkdtempSync(join(tmpdir(), 'cw-agent-'));
   try {
@@ -277,7 +277,7 @@ test('a challenge that catches nothing keeps the claim, now made by two agents',
     const { report, markdown } = await run({ ...settings(root, base, out, { log: (t) => logs.push(t) }), rounds: 1, prune: false, challenge: true, agent: { kind: 'command', command: [process.execPath, agent], timeoutMs: 60_000 } });
     assert.deepEqual(report.challenge?.upheld, ['src/a.js:3']);
     assert.deepEqual(report.verdict.notes.equivalent, [{ mutant: 'src/a.js:3 Flip', why: 'same output' }]);
-    assert.match(markdown, /1 are still missed; both agents/);
+    assert.match(markdown, /1 are still missed\. The second agent exited with 3, so only the first agent says they can't be caught/);
     assert.ok(logs.some((l) => /challenge agent exited with 3/.test(l)));
   } finally {
     cleanup();
@@ -361,6 +361,48 @@ test('a suspected-bug test that does not build, or whose command is refused, sho
     const refusing = fakeAdapter({ commandError: (r) => (r.code !== 0 ? 'refused' : undefined) });
     v = await verify(again, { outDir: out, prune: false, log: quiet, adapters: [refusing] });
     assert.deepEqual(v.notes.suspectedBugs[0]?.check, { status: 'not-run', runs: 1, detail: 'refused', saved: join('suspected', 'test', 'broken.test.js') });
+  } finally {
+    cleanup();
+  }
+});
+
+test('a credit the old tests make on their own, on a rerun, is unsteady and not the new tests\' catch', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, '.catchwright', 'runs', 'b');
+    const plan = await prepare(settings(root, base, out, { undo: false }));
+    // As if the old test that catches line 1 had missed it by chance in the baseline.
+    const l = plan.langs[0];
+    assert.ok(l);
+    l.before = { ...l.before, mutants: l.before.mutants.map((m) => (m.line === 1 ? { ...m, status: 'survived' as const } : m)) };
+    write(root, 'test/new.test.js', 'kills src/a.js:1\nkills src/a.js:2\n');
+    const logs: string[] = [];
+    const v = await verify(plan, { outDir: out, prune: false, log: (t) => logs.push(t), adapters: [fakeAdapter()] });
+    const lang = v.langs[0];
+    assert.deepEqual(lang?.newlyCaught, ['src/a.js:2']);
+    assert.deepEqual(lang?.after.mutants.find((m) => m.line === 1)?.status, 'unsteady');
+    assert.ok(logs.some((t) => /old tests alone catch 1 of them/.test(t)));
+    assert.equal(readFileSync(join(root, 'test/new.test.js'), 'utf8'), 'kills src/a.js:1\nkills src/a.js:2\n', 'the new test is back after the rerun');
+  } finally {
+    cleanup();
+  }
+});
+
+test('verify refuses when HEAD moved since prepare, and keeps its own files when --out is inside the repo', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, 'cw');
+    const plan = await prepare(settings(root, base, out, { undo: false }));
+    write(out, 'notes.json', JSON.stringify({ criteria: ['kept'] }));
+    write(root, 'test/new.test.js', 'kills src/a.js:2\n');
+    const v = await verify(plan, { outDir: out, prune: false, log: quiet, adapters: [fakeAdapter()] });
+    assert.deepEqual(v.kept, ['test/new.test.js']);
+    assert.deepEqual(v.notes.criteria, ['kept']);
+    assert.ok(existsSync(join(out, 'plan.json')) && existsSync(join(out, 'notes.json')));
+    assert.ok(!v.dropped.some((d) => d.file.startsWith('cw/')));
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'agent commit');
+    await assert.rejects(verify(plan, { outDir: out, prune: false, log: quiet, adapters: [fakeAdapter()] }), /HEAD moved since prepare.*git reset --soft/);
   } finally {
     cleanup();
   }

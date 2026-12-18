@@ -2,7 +2,8 @@
 // when a run stops early: on Ctrl-C, a kill, a hang-up or a crash, and, for a run that
 // was killed outright, on the next start.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** A record on disk of what the files looked like, for a run killed before it could put them back. */
@@ -136,6 +137,17 @@ export function keep(root: string, files: string[]): Kept {
   };
   live.set(id, restore);
   return { restore };
+}
+
+/**
+ * A fresh place to move test files aside: inside .git, on the same disk as the tree and where no
+ * test runner looks (a folder in the run directory could be found by test discovery).
+ */
+export function asideDir(root: string): string {
+  const g = gitDir(root);
+  const dir = g ? join(g, 'catchwright-aside', `${process.pid}-${++seq}`) : mkdtempSync(join(tmpdir(), 'catchwright-aside-'));
+  mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 /** Runs fn if the run stops before release() is called. For clean-up that isn't a saved file. */

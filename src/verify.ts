@@ -1,14 +1,15 @@
 // Step two: don't trust the agent, check it. Undo anything it changed, keep
 // only new test files, then keep only the tests that are stable, leave the
 // suite green and catch mutants the existing tests missed.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { ADAPTERS } from './adapters/index.js';
 import { exec, tailLines } from './exec.js';
-import { keep } from './guard.js';
-import { compare, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
-import { contextFor, mutateSteady, suiteCommand, type Plan } from './plan.js';
-import { lost, newlyCaught, score, scoreText } from './score.js';
+import { asideDir, keep } from './guard.js';
+import { compare, headSha, isTracked, removeFiles, restoreTracked, snapshot } from './git.js';
+import { contextFor, mutateChange, mutateSteady, suiteCommand, type LangPlan, type Plan } from './plan.js';
+import { isCaught, lost, newlyCaught, score, scoreText } from './score.js';
+import { RECHECKS, scope } from './steady.js';
 import type { Adapter, Equivalent, ExecResult, MutationRun } from './types.js';
 
 export type DropReason = 'not-a-test' | 'flaky' | 'fails' | 'breaks-suite' | 'catches-nothing' | 'redundant';
@@ -75,9 +76,13 @@ export interface VerifyOptions {
   adapters?: readonly Adapter[];
 }
 
-/** Files under .catchwright/ belong to the tool (plans, notes, reports), never to the agent's output. */
-export function isOwnFile(path: string): boolean {
-  return path === '.catchwright' || path.startsWith('.catchwright/');
+/**
+ * Files under .catchwright/, or under the run directory when it is inside the repository, belong
+ * to the tool (plans, notes, reports), never to the agent's output.
+ */
+export function isOwnFile(path: string, outDir?: string): boolean {
+  const own = (dir: string): boolean => path === dir || path.startsWith(`${dir}/`);
+  return own('.catchwright') || (outDir !== undefined && outDir !== '' && !outDir.startsWith('..') && !isAbsolute(outDir) && own(outDir));
 }
 
 function inPlan(plan: Plan, opts: VerifyOptions): Adapter[] {
@@ -98,7 +103,8 @@ function ownerOf(plan: Plan, opts: VerifyOptions, file: string): Adapter | undef
 /** Reverts edits to existing files and removes new files that aren't tests. Returns the candidate test files. */
 export async function sortOut(plan: Plan, opts: VerifyOptions): Promise<{ candidates: string[]; reverted: string[]; dropped: Dropped[] }> {
   const changes = compare(new Map(plan.snapshot), await snapshot(plan.root));
-  const touched = changes.touched.filter((f) => !isOwnFile(f));
+  const out = relative(plan.root, opts.outDir).split(sep).join('/');
+  const touched = changes.touched.filter((f) => !isOwnFile(f, out));
   const tracked: string[] = [];
   for (const f of touched) if (await isTracked(plan.root, f)) tracked.push(f);
   if (tracked.length > 0) opts.log(`reverting ${tracked.length} existing file(s) the agent changed`);
@@ -107,7 +113,7 @@ export async function sortOut(plan: Plan, opts: VerifyOptions): Promise<{ candid
   for (const f of untrackedTouched) opts.log(`warning: ${f} was there before and changed; it's untracked, so it can't be restored`);
   const candidates: string[] = [];
   const dropped: Dropped[] = [];
-  for (const f of changes.added.filter((p) => !isOwnFile(p))) {
+  for (const f of changes.added.filter((p) => !isOwnFile(p, out))) {
     if (ownerOf(plan, opts, f)) candidates.push(f);
     else dropped.push({ file: f, reason: 'not-a-test' });
   }
@@ -209,7 +215,7 @@ export async function checkSuspects(
       continue;
     }
     const others = candidates.filter((f) => f !== test && existsSync(join(plan.root, f)));
-    const check = await withoutFiles(plan.root, join(opts.outDir, 'aside-suspect'), others, () => checkOne(plan, opts, adapter, test));
+    const check = await withoutFiles(plan.root, others, () => checkOne(plan, opts, adapter, test));
     if (check.status !== 'passes') {
       stash(plan.root, opts.outDir, 'suspected', [test]);
       removeTests(plan, opts, [test]);
@@ -253,29 +259,90 @@ async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropp
   return kept;
 }
 
-/** The full suite of every language in the change must still pass. */
-async function suitePasses(plan: Plan, opts: VerifyOptions): Promise<string | undefined> {
+/**
+ * The full suite of every language in the change must still pass. Returns why it doesn't, or
+ * how long each language's suite took with the new tests, which bounds the undo and call runs.
+ */
+async function suitePasses(plan: Plan, opts: VerifyOptions): Promise<{ broken: string } | { ms: Map<string, number> }> {
+  const ms = new Map<string, number>();
   for (const l of plan.langs) {
     const adapter = adapterFor(plan, opts, l.lang);
     if (!adapter) continue;
     const r = await exec(suiteCommand(adapter, contextFor({ ...plan, log: opts.log }, l.lang)));
-    if (r.code !== 0 || r.timedOut) return `${l.lang}: ${tailLines(r, 15)}`;
+    if (r.code !== 0 || r.timedOut) return { broken: `${l.lang}: ${tailLines(r, 15)}` };
     opts.log(`${l.lang}: the full suite passes with the new tests (${r.ms} ms)`);
+    ms.set(l.lang, r.ms);
   }
-  return undefined;
+  return { ms };
 }
 
-async function mutateAll(plan: Plan, opts: VerifyOptions): Promise<Map<string, MutationRun>> {
+interface MutateOptions {
+  /** How long each language's suite takes with the new tests. */
+  suiteMs?: Map<string, number>;
+  /** The new test files, to take out of the tree when the credited mutants run against the old tests alone. */
+  confirm?: string[];
+}
+
+/**
+ * The plan's language, with the slower of the two suite times: a run with the new tests can
+ * take longer than the old suite did, and an undo shouldn't time out just for that.
+ */
+function timed(l: LangPlan, ms?: number): LangPlan {
+  return ms !== undefined && ms > (l.suiteMs ?? 0) ? { ...l, suiteMs: ms } : l;
+}
+
+async function mutateAll(plan: Plan, opts: VerifyOptions, how: MutateOptions = {}): Promise<Map<string, MutationRun>> {
   const runs = new Map<string, MutationRun>();
-  for (const l of plan.langs) {
-    const adapter = adapterFor(plan, opts, l.lang);
+  for (const l0 of plan.langs) {
+    const adapter = adapterFor(plan, opts, l0.lang);
     if (!adapter) continue;
-    const run = await mutateSteady(adapter, contextFor({ ...plan, log: opts.log }, l.lang), l, plan.undoLimit, plan.rechecks);
+    const l = timed(l0, how.suiteMs?.get(l0.lang));
+    const ctx = contextFor({ ...plan, log: opts.log }, l.lang);
+    let run = await mutateSteady(adapter, ctx, l, plan.undoLimit, plan.rechecks);
+    if (how.confirm) run = await confirmBaseline(plan, opts, adapter, l, run, how.confirm);
     const sc = score(run.mutants);
     opts.log(`${l.lang}: ${adapter.mutationTool}: the tests now catch ${scoreText(sc)} (${run.ms} ms)`);
     runs.set(l.lang, run);
   }
   return runs;
+}
+
+/**
+ * The other side of the recheck: the mutants the new tests are credited with, run again with
+ * the new test files out of the tree. One the old tests catch on their own was missed by chance
+ * in the baseline, so it is unsteady, not a catch for the new tests.
+ */
+async function confirmBaseline(plan: Plan, opts: VerifyOptions, adapter: Adapter, l: LangPlan, run: MutationRun, files: string[]): Promise<MutationRun> {
+  const ids = new Set(newlyCaught(l.before, run));
+  const present = files.filter((f) => existsSync(join(plan.root, f)));
+  const rechecks = plan.rechecks ?? RECHECKS;
+  if (rechecks < 1 || ids.size === 0 || present.length === 0) return run;
+  const ctx = contextFor({ ...plan, log: opts.log }, l.lang);
+  const part = scope(run.mutants, ids, l.hunks ?? []);
+  opts.log(`${l.lang}: running the ${ids.size} credited mutant(s) against the old tests alone`);
+  const reruns = await withoutFiles(plan.root, present, async () => {
+    for (const a of inPlan(plan, opts)) a.forget?.(plan.root, present);
+    const out: MutationRun[] = [];
+    for (let i = 0; i < rechecks; i++) out.push(await mutateChange(adapter, ctx, { changed: part.changed, hunks: part.hunks, ...(l.suiteMs ? { suiteMs: l.suiteMs } : {}) }, plan.undoLimit));
+    return out;
+  });
+  const alone = new Set(reruns.flatMap((r) => r.mutants.filter((m) => ids.has(m.id) && isCaught(m)).map((m) => m.id)));
+  if (alone.size > 0) opts.log(`${l.lang}: the old tests alone catch ${alone.size} of them on a rerun; they are left out of the score`);
+  return {
+    ...run,
+    ms: run.ms + reruns.reduce((n, r) => n + r.ms, 0),
+    mutants: run.mutants.map((m) => (alone.has(m.id) ? { ...m, status: 'unsteady' as const, was: m.status } : m)),
+  };
+}
+
+/** Marks unsteady in `to` what was unsteady in `from`, so a pruned run keeps what the full run learned. */
+function carryUnsteady(from: Map<string, MutationRun>, to: Map<string, MutationRun>): Map<string, MutationRun> {
+  const out = new Map<string, MutationRun>();
+  for (const [lang, run] of to) {
+    const shaky = new Map((from.get(lang)?.mutants ?? []).filter((m) => m.status === 'unsteady').map((m) => [m.id, m]));
+    out.set(lang, { ...run, mutants: run.mutants.map((m) => (shaky.has(m.id) && isCaught(m) ? { ...m, status: 'unsteady' as const, was: m.status } : m)) });
+  }
+  return out;
 }
 
 function caughtIds(plan: Plan, runs: Map<string, MutationRun>): Set<string> {
@@ -289,10 +356,11 @@ function caughtIds(plan: Plan, runs: Map<string, MutationRun>): Set<string> {
 
 /**
  * Moves files out of the tree while fn runs and always puts them back, also when the run
- * is stopped (their bytes are kept until then).
+ * is stopped (their bytes are kept until then). They wait inside .git, where no test runner looks.
  */
-export async function withoutFiles<T>(root: string, aside: string, files: string[], fn: () => Promise<T>): Promise<T> {
+export async function withoutFiles<T>(root: string, files: string[], fn: () => Promise<T>): Promise<T> {
   const kept = keep(root, files);
+  const aside = asideDir(root);
   try {
     for (const f of files) {
       mkdirSync(dirname(join(aside, f)), { recursive: true });
@@ -302,6 +370,7 @@ export async function withoutFiles<T>(root: string, aside: string, files: string
   } finally {
     for (const f of files) if (existsSync(join(aside, f)) && !existsSync(join(root, f))) renameSync(join(aside, f), join(root, f));
     kept.restore();
+    rmSync(aside, { recursive: true, force: true });
   }
 }
 
@@ -316,14 +385,15 @@ async function prune(
   files: string[],
   full: Set<string>,
   dropped: Dropped[],
+  suiteMs?: Map<string, number>,
 ): Promise<{ kept: string[]; runs?: Map<string, MutationRun> }> {
   let kept = [...files];
   let last: Map<string, MutationRun> | undefined;
   for (const file of files) {
     if (kept.length < 2) break;
-    const run = await withoutFiles(plan.root, join(opts.outDir, 'aside'), [file], () => {
+    const run = await withoutFiles(plan.root, [file], () => {
       for (const a of inPlan(plan, opts)) a.forget?.(plan.root, [file]);
-      return mutateAll(plan, opts);
+      return mutateAll(plan, opts, suiteMs ? { suiteMs } : {});
     });
     const without = caughtIds(plan, run);
     const needed = [...full].some((id) => !without.has(id));
@@ -367,40 +437,57 @@ function results(plan: Plan, runs: Map<string, MutationRun>): LangResult[] {
   });
 }
 
+const before = (plan: Plan): Map<string, MutationRun> => new Map(plan.langs.map((l) => [l.lang as string, l.before]));
+
+/** The checkout must be where prepare left it: an agent that commits would slip edits past the snapshot. */
+async function samePlace(plan: Plan): Promise<void> {
+  const now = await headSha(plan.root);
+  if (now !== plan.sha) {
+    throw new Error(
+      `HEAD moved since prepare (${plan.sha.slice(0, 12)} -> ${now.slice(0, 12)}), so verify can't tell what the agent changed. ` +
+        `If the agent made a commit, undo it (git reset --soft ${plan.sha.slice(0, 12)}) and run verify again, or run prepare again.`,
+    );
+  }
+}
+
+/** Mutation runs for the kept files, then pruning; returns what stays and the runs that describe it. */
+async function measure(plan: Plan, opts: VerifyOptions, files: string[], suiteMs: Map<string, number>, dropped: Dropped[]): Promise<{ kept: string[]; runs: Map<string, MutationRun> }> {
+  const runs = await mutateAll(plan, opts, { suiteMs, confirm: files });
+  const full = caughtIds(plan, runs);
+  if (full.size === 0) {
+    drop(plan, opts, files, 'catches-nothing', dropped);
+    return { kept: [], runs: before(plan) };
+  }
+  if (!opts.prune) return { kept: files, runs };
+  const pruned = await prune(plan, opts, files, full, dropped, suiteMs);
+  if (!pruned.runs) return { kept: pruned.kept, runs };
+  const after = await suitePasses(plan, opts);
+  if ('broken' in after) {
+    drop(plan, opts, pruned.kept, 'breaks-suite', dropped, `after pruning: ${after.broken}`);
+    return { kept: [], runs: before(plan) };
+  }
+  return { kept: pruned.kept, runs: carryUnsteady(runs, pruned.runs) };
+}
+
 export async function verify(plan: Plan, opts: VerifyOptions): Promise<Verdict> {
   const started = Date.now();
+  await samePlace(plan);
+  // Read before sortOut: an --out inside the repository mustn't lose the notes to the clean-up.
+  const notes = readNotes(plan.notesPath);
   const sorted = await sortOut(plan, opts);
   const { reverted, dropped } = sorted;
-  const notes = readNotes(plan.notesPath);
   const { candidates, bugs } = await checkSuspects(plan, opts, sorted.candidates, notes.suspectedBugs);
   notes.suspectedBugs = bugs;
   opts.log(`${candidates.length} new test file(s) to check`);
   let kept = await flakeRuns(plan, opts, candidates, dropped);
-  const broken = kept.length > 0 ? await suitePasses(plan, opts) : undefined;
-  if (broken) {
-    drop(plan, opts, kept, 'breaks-suite', dropped, broken);
-    kept = [];
-  }
-  let runs = new Map(plan.langs.map((l) => [l.lang as string, l.before]));
+  let runs = before(plan);
   if (kept.length > 0) {
-    runs = await mutateAll(plan, opts);
-    const full = caughtIds(plan, runs);
-    if (full.size === 0) {
-      drop(plan, opts, kept, 'catches-nothing', dropped);
+    const suite = await suitePasses(plan, opts);
+    if ('broken' in suite) {
+      drop(plan, opts, kept, 'breaks-suite', dropped, suite.broken);
       kept = [];
-      runs = new Map(plan.langs.map((l) => [l.lang as string, l.before]));
-    } else if (opts.prune) {
-      const pruned = await prune(plan, opts, kept, full, dropped);
-      kept = pruned.kept;
-      if (pruned.runs) {
-        runs = pruned.runs;
-        const after = await suitePasses(plan, opts);
-        if (after) {
-          drop(plan, opts, kept, 'breaks-suite', dropped, `after pruning: ${after}`);
-          kept = [];
-          runs = new Map(plan.langs.map((l) => [l.lang as string, l.before]));
-        }
-      }
+    } else {
+      ({ kept, runs } = await measure(plan, opts, kept, suite.ms, dropped));
     }
   }
   stash(plan.root, opts.outDir, 'kept', kept);

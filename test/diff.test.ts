@@ -37,6 +37,17 @@ test('parseDiff keeps added and changed head lines only', () => {
   assert.equal(c.size, 2);
 });
 
+test('parseDiff lists a file whose change only deletes lines, with no lines, so its undo still counts', () => {
+  const c = parseDiff(`diff --git a/src/d.ts b/src/d.ts
+--- a/src/d.ts
++++ b/src/d.ts
+@@ -4,2 +3,0 @@ x
+-if (x) return;
+-check();
+`);
+  assert.deepEqual([...c], [['src/d.ts', []]]);
+});
+
 test('parseDiff unquotes octal-escaped paths', () => {
   const c = parseDiff(DIFF);
   const name = [...c.keys()].find((k) => k.endsWith('.py'));

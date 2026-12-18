@@ -5,8 +5,9 @@ const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
 /**
  * Parses `git diff -U0 --no-color base head`. Only added and changed lines count:
- * a pure deletion leaves no line to mutate in the head version. Deleted and
- * binary files are left out. Paths are repository-relative, as git prints them.
+ * a pure deletion leaves no line to mutate in the head version, so a file whose
+ * change only deletes lines is listed with no lines (its undo still counts).
+ * Deleted and binary files are left out. Paths are repository-relative, as git prints them.
  */
 export function parseDiff(text: string): ChangedLines {
   const out: ChangedLines = new Map();
@@ -28,8 +29,9 @@ function addHunk(out: ChangedLines, file: string, line: string): void {
   if (!m) return;
   const start = Number(m[1]);
   const count = m[2] === undefined ? 1 : Number(m[2]);
-  if (count === 0) return;
   const lines = out.get(file) ?? [];
+  out.set(file, lines);
+  if (count === 0) return;
   for (let i = 0; i < count; i++) lines.push(start + i);
   out.set(file, lines);
 }

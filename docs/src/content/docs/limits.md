@@ -95,6 +95,9 @@ ideally in a container or a CI runner with no secrets in the environment and no 
   suite, Python runs are slow, because cosmic-ray runs the suite for each mutant.
 - A flaky test can still pass 10 runs in a row, and a rare flaky result can agree with itself on
   a recheck.
+- `timeoutMinutes` limits each test or tool run, not the whole run. Extra rounds, rechecks, undone
+  changes and `--prune` each add runs, so a slow suite can make one run take hours. There is no
+  overall budget in 0.1.
 
 ## Planned
 

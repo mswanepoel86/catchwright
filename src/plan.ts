@@ -134,7 +134,9 @@ export async function mutateChange(
   l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs' | 'callLimit'> & { before?: MutationRun },
   limit = UNDO_LIMIT,
 ): Promise<MutationRun> {
-  const run = await adapter.mutate(ctx, new Map(l.changed));
+  // A file whose change only deletes lines has nothing for the mutation tool, but its undo still counts.
+  const lines = new Map(l.changed.filter(([, ls]) => ls.length > 0));
+  const run = lines.size > 0 ? await adapter.mutate(ctx, lines) : { tool: adapter.mutationTool, ms: 0, mutants: [] };
   const hunks = l.hunks ?? [];
   if (hunks.length === 0 && !l.callLimit) return run;
   const start = Date.now();

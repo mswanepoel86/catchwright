@@ -107,11 +107,21 @@ export function joinHunks(hunks: Hunk[], read: (file: string) => string[]): Hunk
   return out;
 }
 
-const COMMENT = /^\s*(?:\/\/|#(?![[!])|\/\*|\*|--|"""|''')/;
+const PYTHON = /\.pyi?$/;
+/** Python: `#` comments and docstring quotes. Indentation is code there, so it is kept. */
+const PY_COMMENT = /^\s*(?:#|"""|''')/;
+/** C-family: line comments, block comment openers, and a block comment's star lines; never `*p = 1;` or `--i;`. */
+const C_COMMENT = /^\s*(?:\/\/|\/\*|\*(?:\s|\/|$))/;
 
 /** True when the old and new code differ only in blank lines and whole-line comments. */
 export function onlyComments(h: Hunk): boolean {
-  const code = (ls: string[]): string => ls.filter((l) => l.trim() !== '' && !COMMENT.test(l)).map((l) => l.trim()).join('\n');
+  const py = PYTHON.test(h.file);
+  const comment = py ? PY_COMMENT : C_COMMENT;
+  const code = (ls: string[]): string =>
+    ls
+      .filter((l) => l.trim() !== '' && !comment.test(l))
+      .map((l) => (py ? l.trimEnd() : l.trim()))
+      .join('\n');
   return code(h.oldLines) === code(h.newLines);
 }
 

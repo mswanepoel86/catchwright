@@ -141,7 +141,8 @@ The example is shortened to two mutants: one from the mutation tool and the chan
 `no_coverage`, `timeout`, `error` or `unsteady`. With no changed source file in a supported language,
 `langs` is empty.
 
-Options: `--base`, `--head`, `--no-undo`, `--calls`, `--rechecks`, `--json`, `--root`.
+Options: `--base`, `--head`, `--no-undo`, `--calls`, `--json`, `--root`. `score` has no baseline to
+recheck against, so `--rechecks` is a usage error here.
 
 ## catchwright doctor
 
@@ -193,7 +194,7 @@ key overrides the default.
 | `--no-undo` | | undo on | `undo` | Skips undoing each changed region as a planted bug. |
 | `--calls` | | off | `calls` | Also breaks calls into other code on the changed lines (a call left out, two arguments swapped, an await dropped), each as one more planted bug. See [Calls into other code](../how-it-works/#calls-into-other-code). |
 | `--no-hunt` | | hunt on | `hunt` | When the existing tests catch every mutant, stops there instead of briefing the agent to look for real bugs. |
-| `--rechecks` | whole number, 0 or more | 1 | `rechecks` | Extra runs of the mutants the new tests are credited with. A mutant whose result changes is left out of the score. 0 turns this off. |
+| `--rechecks` | whole number, 0 or more | 1 | `rechecks` | Extra runs of the mutants the new tests are credited with, with the new tests and again with the old tests alone. A mutant whose result changes, that no rerun confirms, or that the old tests catch on their own is left out of the score. 0 turns this off. Not for `score`. |
 | `--json` | | off | | `score` only: prints the result as JSON. See [catchwright score](#catchwright-score). |
 | `--out` | directory | `.catchwright/runs/<time>` | | The run directory. Required for `verify` and `challenge`. |
 | `--root` | directory | the current directory | | The project root, which must be the git repository's top level. `.catchwright.json` is read from here. |
