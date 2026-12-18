@@ -5,6 +5,7 @@ import type { Plan } from './plan.js';
 import { isCaught, isMissed, percent, score } from './score.js';
 import type { Dropped, SuspectedBug, Verdict } from './verify.js';
 import type { Mutant } from './types.js';
+import { isBoundary } from './boundary.js';
 import { UNDO_MUTATOR } from './undo.js';
 
 const REASONS: Record<string, string> = {
@@ -102,6 +103,16 @@ export function undoLines(v: Verdict): string[] {
   return ['', `Each changed region was also undone, back to its old code, as one more planted bug. The tests noticed ${n(before)} of ${before.length} before and ${n(after)} of ${after.length} after.`];
 }
 
+/** How many broken calls into other code the tests notice, before and after; nothing when none were planted. */
+export function callLines(v: Verdict): string[] {
+  const of = (ms: Mutant[]): Mutant[] => ms.filter((m) => isBoundary(m) && m.status !== 'error');
+  const before = v.langs.flatMap((l) => of(l.before.mutants));
+  if (before.length === 0) return [];
+  const after = v.langs.flatMap((l) => of(l.after.mutants));
+  const n = (ms: Mutant[]): number => ms.filter(isCaught).length;
+  return ['', `Calls into other code on the changed lines were also broken (left out, arguments swapped, not awaited). The tests noticed ${n(before)} of ${before.length} before and ${n(after)} of ${after.length} after.`];
+}
+
 /** What the run of a suspected bug's own test showed, in a sentence. */
 export function suspectText(b: SuspectedBug, runs: number): string {
   const c = b.check;
@@ -170,6 +181,7 @@ export function toMarkdown(r: Report): string {
     '|---|---|---|---|',
     ...v.langs.map(row),
     ...undoLines(v),
+    ...callLines(v),
   ];
   if (v.kept.length > 0) out.push('', '### Kept', '', ...v.kept.map((f) => `- \`${f}\` (passed ${r.plan.runs} of ${r.plan.runs} runs)`));
   if (v.dropped.length > 0) out.push('', '### Dropped', '', ...v.dropped.flatMap(droppedLines));

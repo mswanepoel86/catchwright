@@ -172,7 +172,7 @@ export function undoable(adapter: Adapter, hunks: Hunk[]): Hunk[] {
   return hunks.filter((h) => adapter.owns(h.file) && !adapter.isTestFile(h.file) && !onlyComments(h));
 }
 
-function judge(adapter: Adapter, r: { code: number; timedOut: boolean; stdout: string; stderr: string; ms: number }): MutantStatus {
+export function judge(adapter: Adapter, r: { code: number; timedOut: boolean; stdout: string; stderr: string; ms: number }): MutantStatus {
   if (r.timedOut) return 'timeout';
   if (r.code === 0) return 'survived';
   return adapter.buildError?.(r) ? 'error' : 'killed';

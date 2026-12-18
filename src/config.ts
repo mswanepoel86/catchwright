@@ -21,6 +21,9 @@ export interface Config {
   /** Undo each changed region as one more planted bug, and the most regions to undo. */
   undo: boolean;
   undoLimit: number;
+  /** Plant bugs at calls into other code on the changed lines, and the most to plant. */
+  calls: boolean;
+  callLimit: number;
   /** When the existing tests already catch every mutant, still brief the agent to look for real bugs. */
   hunt: boolean;
   /** Extra runs for the results that decide the outcome; 0 turns them off. */
@@ -40,6 +43,8 @@ export const DEFAULTS: Config = {
   challenge: true,
   undo: true,
   undoLimit: 20,
+  calls: true,
+  callLimit: 12,
   hunt: true,
   rechecks: 1,
   timeoutMinutes: 30,
@@ -85,7 +90,7 @@ function languages(v: unknown): Overrides {
   return out;
 }
 
-function flag(v: unknown, name: 'challenge' | 'undo' | 'hunt'): boolean {
+function flag(v: unknown, name: 'challenge' | 'undo' | 'calls' | 'hunt'): boolean {
   if (v === undefined) return DEFAULTS[name];
   if (typeof v !== 'boolean') throw new Error(`.catchwright.json: ${name} must be true or false`);
   return v;
@@ -111,6 +116,8 @@ export function parseConfig(text: string): Config {
     undo: flag(o['undo'], 'undo'),
     hunt: flag(o['hunt'], 'hunt'),
     undoLimit: positive(o['undoLimit'], 'undoLimit', DEFAULTS.undoLimit),
+    calls: flag(o['calls'], 'calls'),
+    callLimit: positive(o['callLimit'], 'callLimit', DEFAULTS.callLimit),
     rechecks: whole(o['rechecks'], 'rechecks', DEFAULTS.rechecks),
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),
     agentTimeoutMinutes: positive(o['agentTimeoutMinutes'], 'agentTimeoutMinutes', DEFAULTS.agentTimeoutMinutes),

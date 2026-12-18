@@ -32,6 +32,11 @@ test('bad settings fail with a message that says what to fix', () => {
   assert.throws(() => parseConfig('{"undo":1}'), /undo must be true or false/);
   assert.equal(parseConfig('{"undo":false}').undo, false);
   assert.equal(parseConfig('{}').undoLimit, 20);
+  assert.equal(parseConfig('{}').calls, true);
+  assert.equal(parseConfig('{"calls":false}').calls, false);
+  assert.throws(() => parseConfig('{"calls":"no"}'), /calls must be true or false/);
+  assert.equal(parseConfig('{}').callLimit, 12);
+  assert.throws(() => parseConfig('{"callLimit":0}'), /callLimit must be a whole number/);
   assert.equal(parseConfig('{}').hunt, true);
   assert.equal(parseConfig('{"hunt":false}').hunt, false);
   assert.throws(() => parseConfig('{"hunt":"no"}'), /hunt must be true or false/);

@@ -11,9 +11,11 @@ import { score, scoreText } from './score.js';
 import { RECHECKS, scope, settle, unsure } from './steady.js';
 import { loadStandards, renderStandards } from './standards.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, Equivalent, Kind, Lang, Mutant, MutationRun } from './types.js';
+import { callMutants } from './boundary.js';
 import { undoable, undoMutants, type Hunk } from './undo.js';
 
 export const UNDO_LIMIT = 20;
+export const CALL_LIMIT = 12;
 
 export type Overrides = Partial<Record<Lang, { test?: string[]; suite?: string[]; mutate?: string[] }>>;
 
@@ -35,6 +37,9 @@ export interface Settings {
   /** Undo each changed region as one more planted bug (default on), at most undoLimit of them. */
   undo?: boolean;
   undoLimit?: number;
+  /** Plant bugs at calls into other code on the changed lines (default on), at most callLimit of them. */
+  calls?: boolean;
+  callLimit?: number;
   /** When the existing tests already catch every mutant, brief the agent to hunt for real bugs (default on). */
   hunt?: boolean;
   /** Extra runs for the results that decide the outcome; a result that changes is left out (default 1, 0 turns it off). */
@@ -51,6 +56,8 @@ export interface LangPlan {
   hunks?: Hunk[];
   /** How long the full suite took on the unchanged code. */
   suiteMs?: number;
+  /** The most bugs to plant at calls into other code; none when that is off. */
+  callLimit?: number;
 }
 
 /** Everything verify needs, saved as plan.json in the run directory. */
@@ -120,19 +127,21 @@ export function planDir(root: string, outDir: string): { promptPath: string; not
   return { promptPath: join(outDir, 'prompt.md'), notesPath: join(outDir, 'notes.json') };
 }
 
-/** The mutation tool's run plus one undone-change mutant per changed region. */
+/** The mutation tool's run, plus one undone-change mutant per changed region and the bugs planted at calls into other code. */
 export async function mutateChange(
   adapter: Adapter,
   ctx: AdapterContext,
-  l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs'> & { before?: MutationRun },
+  l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs' | 'callLimit'> & { before?: MutationRun },
   limit = UNDO_LIMIT,
 ): Promise<MutationRun> {
   const run = await adapter.mutate(ctx, new Map(l.changed));
   const hunks = l.hunks ?? [];
-  if (hunks.length === 0) return run;
+  if (hunks.length === 0 && !l.callLimit) return run;
   const start = Date.now();
-  const undo = await undoMutants(adapter, ctx, { hunks, limit, ...(l.suiteMs ? { suiteMs: l.suiteMs } : {}) });
-  return { ...run, ms: run.ms + Date.now() - start, mutants: [...run.mutants, ...needed(undo, l.before)] };
+  const timing = l.suiteMs ? { suiteMs: l.suiteMs } : {};
+  const undo = hunks.length > 0 ? await undoMutants(adapter, ctx, { hunks, limit, ...timing }) : [];
+  const calls = l.callLimit ? await callMutants(adapter, ctx, { changed: new Map(l.changed), limit: l.callLimit, tool: run.mutants, ...timing }) : [];
+  return { ...run, ms: run.ms + Date.now() - start, mutants: [...run.mutants, ...needed(undo, l.before), ...calls] };
 }
 
 /**
@@ -142,7 +151,7 @@ export async function mutateChange(
 export async function mutateSteady(
   adapter: Adapter,
   ctx: AdapterContext,
-  l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs'> & { before?: MutationRun },
+  l: Pick<LangPlan, 'changed' | 'hunks' | 'suiteMs' | 'callLimit'> & { before?: MutationRun },
   limit = UNDO_LIMIT,
   rechecks = RECHECKS,
 ): Promise<MutationRun> {
@@ -186,7 +195,7 @@ async function baseline(s: Settings, byAdapter: Map<Adapter, ChangedLines>): Pro
     s.log(`${adapter.lang}: the existing tests pass (${suiteMs} ms)`);
     s.log(`${adapter.lang}: ${adapter.mutationTool} on ${changed.size} changed file(s)`);
     const hunks = undoable(adapter, all).filter((h) => changed.has(h.file));
-    const l = { changed: [...changed], hunks, suiteMs };
+    const l = { changed: [...changed], hunks, suiteMs, ...(s.calls === false ? {} : { callLimit: s.callLimit ?? CALL_LIMIT }) };
     const before = await mutateSteady(adapter, ctx, l, s.undoLimit, s.rechecks);
     const sc = score(before.mutants);
     s.log(`${adapter.lang}: existing tests catch ${scoreText(sc)} (${before.ms} ms)`);
