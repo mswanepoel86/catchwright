@@ -4,7 +4,7 @@ description: Every catchwright command and option in version 0.1, with defaults,
 ---
 
 This page describes `catchwright` 0.1. It follows `src/cli.ts`, and the docs build fails when an
-option in the code is missing here. Run `npx catchwright --help` to see the usage text of the
+option in the code is missing here. Run `catchwright --help` to see the usage text of the
 version you have installed.
 
 ```text
@@ -19,6 +19,7 @@ catchwright <command> [options]
 | [`challenge`](#catchwright-challenge) | After `verify`, writes a brief for a fresh agent to catch what the last one said can't be caught. |
 | [`score`](#catchwright-score) | Reports how many planted bugs the existing tests catch on the changed lines. |
 | [`doctor`](#catchwright-doctor) | Reports which languages are found and which tools are missing. |
+| [`restore`](#catchwright-restore) | Puts back files a run that was killed outright left changed. |
 
 ## Output and exit status
 
@@ -28,15 +29,17 @@ each starting with `catchwright:`. An error prints one `catchwright:` line with 
 | Exit status | Meaning |
 |---|---|
 | 0 | The command finished. For `run` and `verify` that holds whatever was kept, including nothing. |
-| 1 | An error stopped the command, for example a failing suite or a missing tool. |
-| 2 | The command line was wrong: an unknown command or option, or a bad value. Running `catchwright` with no command prints the usage text and exits with 2. |
+| 1 | An error stopped the command, for example a failing suite or a missing tool. `doctor` also exits with 1 when a language it found is missing a tool. |
+| 2 | The command line was wrong: an unknown command or option, an extra argument after the command, or a bad value. Running `catchwright` with no command prints the usage text and exits with 2. |
+| 128 + signal | The run was stopped (130 for Ctrl-C, 143 for a kill). Files it had changed in place are back as they were. |
 
-`catchwright --help` and `catchwright -h` print the usage text and exit with 0.
+`catchwright --help` and `catchwright -h` print the usage text and exit with 0. `catchwright
+--version` prints the version and exits with 0.
 
 ## catchwright run
 
 ```sh
-npx catchwright run --base origin/main --issue issue.md
+catchwright run --base origin/main --issue issue.md
 ```
 
 Runs the whole loop: [`prepare`](#catchwright-prepare), the agent, [`verify`](#catchwright-verify),
@@ -58,7 +61,7 @@ Options: `--base`, `--head`, `--issue`, `--agent`, `--model`, `--runs`, `--kind`
 ## catchwright prepare
 
 ```sh
-npx catchwright prepare --base origin/main --out /tmp/cw
+catchwright prepare --base origin/main --out /tmp/cw
 ```
 
 Checks the tools and the suite, runs the mutation tool on the changed lines, and writes
@@ -75,7 +78,7 @@ Options: `--base`, `--head`, `--issue`, `--runs`, `--kind`, `--no-undo`, `--call
 ## catchwright verify
 
 ```sh
-npx catchwright verify --out /tmp/cw
+catchwright verify --out /tmp/cw
 ```
 
 Reads `plan.json` from the run directory and checks the working tree against the snapshot taken
@@ -88,7 +91,7 @@ the mutation tool again. It writes `report.md` and `report.json` and prints the 
 ## catchwright challenge
 
 ```sh
-npx catchwright challenge --out /tmp/cw --issue issue.md
+catchwright challenge --out /tmp/cw --issue issue.md
 ```
 
 Use it after `verify`, when the report lists mutants the agent judged equivalent. It moves the
@@ -103,7 +106,7 @@ the issue text in the new brief.
 ## catchwright score
 
 ```sh
-npx catchwright score --base origin/main
+catchwright score --base origin/main
 ```
 
 Prints, per language, how many mutants on the changed lines the existing tests catch, with the
@@ -143,12 +146,30 @@ Options: `--base`, `--head`, `--no-undo`, `--calls`, `--rechecks`, `--json`, `--
 ## catchwright doctor
 
 ```sh
-npx catchwright doctor
+catchwright doctor
 ```
 
 For each of the five languages, prints `no project found`, `ready` with the mutation tool's name,
 or `missing tools` followed by each missing tool and the command that installs it. It looks only
-at the project root.
+at the project root. A Java project built with Gradle is named as found but not supported, since
+0.1 supports Maven only. The exit status is 1 when any language it found is missing a tool, so a
+CI step can stop there.
+
+Options: `--root`.
+
+## catchwright restore
+
+```sh
+catchwright restore
+```
+
+Catchwright plants bugs by changing source files in place, and moves test files aside while it
+checks them. When a run is stopped with Ctrl-C, a kill or a hang-up, or ends with an error, it
+puts those files back before it exits. A process killed outright (`kill -9`, a lost machine) can't
+do that, so each change is also recorded under `.git/catchwright-keep/`. While such a record is
+there, every other command except `doctor` refuses to start and names the files. `restore` writes
+them back as they were before that run and removes the record. If you have edited one of those
+files since, check `git diff` first.
 
 Options: `--root`.
 
@@ -175,8 +196,9 @@ key overrides the default.
 | `--rechecks` | whole number, 0 or more | 1 | `rechecks` | Extra runs of the mutants the new tests are credited with. A mutant whose result changes is left out of the score. 0 turns this off. |
 | `--json` | | off | | `score` only: prints the result as JSON. See [catchwright score](#catchwright-score). |
 | `--out` | directory | `.catchwright/runs/<time>` | | The run directory. Required for `verify` and `challenge`. |
-| `--root` | directory | the current directory | | The project root. `.catchwright.json` is read from here. |
+| `--root` | directory | the current directory | | The project root, which must be the git repository's top level. `.catchwright.json` is read from here. |
 | `-h`, `--help` | | | | Prints the usage text. |
+| `--version` | | | | Prints the version. |
 
 A value that is out of range, such as `--runs 0` or `--kind e2e`, is a usage error with exit
 status 2.

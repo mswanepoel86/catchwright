@@ -27,20 +27,45 @@ None are stored here, and three gates keep it that way:
 
 If a credential is ever committed, revoke it first, then remove it from history.
 
-## What Catchwright touches
+## What Catchwright is safe to run on
 
-- It reads your repository's git history and the files a change touches, and
-  runs your project's own test command and mutation tool on your machine.
-- It writes test files only where the agent proposes them, removes any it
-  doesn't keep, and keeps its records in `.catchwright/runs/`.
-- When the agent edits a tracked file, Catchwright restores that file from the
-  last commit with `git checkout HEAD`. Commit your work before a run.
-- The brief tells the agent to treat the issue, the diff and the code as data.
-  Text in a change can still try to steer the agent, so run it where a shell
-  for the agent is acceptable, such as a container or a CI job. Only new test
-  files that pass every check are kept.
-- The agent you choose (Claude Code, GitHub Copilot CLI or your own command)
-  runs on your own subscription or key. Catchwright itself makes no network
-  calls and sends no data anywhere. It denies Claude Code and GitHub Copilot
-  CLI the use of `git`, network and publishing commands. A command of your own
-  gets no such limits.
+Catchwright is for code you trust. It is not a sandbox, and nothing in it contains the agent or
+the code it runs. Run it on a disposable checkout or clone, ideally in a container or a CI runner
+with no secrets in the environment and no privileged tokens.
+
+What a run does on your machine:
+
+- The agent you choose (Claude Code or GitHub Copilot CLI) gets a shell and can write anywhere
+  you can, inside the repository and outside it.
+- For those two agents, Catchwright denies a short list of command prefixes: `git`, `curl`,
+  `wget`, `ssh`, `scp`, `npm publish` and `gh`, and Claude Code's web tools. That is a
+  denylist, not a sandbox. Any other program, such as a script or another network tool, still
+  runs.
+- A command of your own (`--agent command` with a `command` in `.catchwright.json`) gets no
+  limits at all.
+- Every program Catchwright starts inherits its full environment. In CI that means any secret
+  in the job's environment reaches the agent's shell.
+- Your project's own build, tests and mutation tool run as you, with your permissions. A test
+  or build file in the change runs too.
+- The agent sends your code, the diff and the brief to its own provider, under your
+  subscription or key. Catchwright itself makes no network calls and sends nothing anywhere,
+  though your build and mutation tools may download what they need, as Maven does for PIT.
+- The brief tells the agent to treat the issue, the diff and the code as data. Text in a change
+  can still try to steer the agent.
+
+What it cleans up afterwards:
+
+- After the agent, Catchwright compares the working tree with the one it recorded before. Edits
+  to tracked files are put back from the last commit with `git checkout HEAD`, and new files
+  that aren't kept tests are removed. Commit your work before a run.
+- That check covers only files git sees: tracked files and untracked files that aren't ignored.
+  It doesn't see ignored files, files outside the repository, or anything the agent did over
+  the network.
+- Catchwright changes some files in place while it measures, such as a planted bug in a source
+  file or a test file moved aside. If a run is stopped (Ctrl-C, a kill, a hang-up or a crash),
+  it stops the programs it started and puts those files back before it exits. If the process
+  is killed outright (`SIGKILL`, or the power goes), it can't. The next command then refuses
+  to start (all but `doctor`) and names the files, and `catchwright restore` puts them back as
+  they were.
+- Only new test files that pass every check are kept, and they stay in your working tree for
+  you to review. Catchwright never commits or pushes.

@@ -5,7 +5,7 @@ description: What each language adapter supports in version 0.1, and its limits.
 
 Catchwright supports five languages in version 0.1. For each one, an adapter knows how the project
 names and runs its tests, where new tests go, and how to run the language's usual mutation tool on
-the changed lines only. Run `npx catchwright doctor` to see which adapters find a project in your
+the changed lines only. Run `catchwright doctor` to see which adapters find a project in your
 repository.
 
 | Language | Build or package tool | Test runner | Mutation tool |

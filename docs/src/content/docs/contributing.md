@@ -18,7 +18,7 @@ To report a vulnerability, follow `SECURITY.md`. Don't open a public issue for i
 
 ## Build and test a change
 
-You need Node.js 22 to develop Catchwright. From the repository root:
+You need Node.js 22 or newer to develop Catchwright. From the repository root:
 
 ```sh
 npm ci
@@ -59,7 +59,8 @@ To run it in CI before the weekly run, start the `bench` workflow from the Actio
 ## Change the docs
 
 The docs are an [Astro Starlight](https://starlight.astro.build/) site in `docs/`. Pages are
-Markdown files in `docs/src/content/docs/`, and the sidebar is in `docs/astro.config.mjs`.
+Markdown files in `docs/src/content/docs/`, and the sidebar is in `docs/astro.config.mjs`. The
+site needs Node.js 22.23.4 or newer.
 
 ```sh
 cd docs
@@ -73,7 +74,25 @@ npm run build   # check and build to docs/dist
 - `astro check` finds an error or a warning;
 - the [CLI reference](../cli/) misses an option from `src/cli.ts`, or the
   [configuration reference](../configuration/) misses a key from `src/config.ts`;
+- a table or total on [the proof](../proof/), or the evidence paragraph in `README.md`, differs
+  from what `docs/src/data/proof.json` and `bench/cases.json` give;
+- a `yaml` or `json` example on any page doesn't parse;
 - a link between pages, or to a heading on a page, doesn't resolve.
+
+### Change a number in the proof
+
+The figures on [the proof](../proof/) are typed once, in `docs/src/data/proof.json`. The tables,
+their totals and the sentences that quote them sit between markers such as
+`<!-- proof:integration -->` and `<!-- /proof:integration -->`, in `proof.md` and `README.md`.
+Don't edit inside the markers. Change the data, then rewrite them from the repository root:
+
+```sh
+node scripts/proof-tables.mjs           # rewrite the marked blocks
+node scripts/proof-tables.mjs --check   # what the docs build runs
+```
+
+The pinned benchmark's counts come from `bench/cases.json`, so `npm run bench -- --update` is
+followed by `node scripts/proof-tables.mjs`.
 
 ### Pick the page type
 

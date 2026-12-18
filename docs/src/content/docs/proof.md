@@ -16,20 +16,24 @@ every week as [the pinned benchmark](#the-pinned-benchmark), which fails when an
 
 ## At a glance
 
+<!-- proof:glance -->
+
 | Study | Changes | Result |
 |---|---|---|
 | [First study](#first-study-28-merged-pull-requests) | 28 pull requests, 5 languages | Agent's tests caught 398 of 440 planted bugs, authors' 363. At least as good as the authors on all 28. |
 | [Version 0.1 on fresh changes](#version-01-on-fresh-changes) | 8 changes, 5 languages | The agent's kept tests closed the gap on 7. On the 8th it kept nothing, as intended. |
 | [TypeScript on immer](#typescript-on-a-second-project) | 5 changes with something to catch | 40 of 45 against 38 for the authors. |
-| [Integration tests](#integration-tests) | 11 changes, 5 projects | 286 of 353 against 217 for the authors. |
+| [Integration tests](#integration-tests) | 11 changes, 5 projects | 286 of 333 against 217 for the authors. |
 | [Integration tests on seikika](#integration-tests-on-seikika) | 5 changes to a Rust CLI and connector | 56 of 57 against 53 for the authors. |
 | [Challenging "can't be caught"](#challenging-cant-be-caught) | 7 changes | 16 of 31 claims were wrong. |
 | [The change undone](#the-change-undone) | 16 changes that had "nothing to do" | 37 untested changes found. Agent's tests caught 27, authors' 22. |
 | [Suspected bugs](#suspected-bugs-checked-against-later-fixes) | 6 changes upstream later fixed | A failing test for the real bug on 3. No false alarms. |
 | [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |
 | [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |
-| [Calls into other code](#calls-into-other-code) | 11 changes, 4 projects | Existing tests missed 6 of 13 broken calls. Tests the agent had already written caught 12, authors' 11. Off by default. |
+| [Calls into other code](#calls-into-other-code) | 11 changes, 5 projects | Existing tests missed 6 of 13 broken calls. Tests the agent had already written caught 12, authors' 11. Off by default. |
 | [The pinned benchmark](#the-pinned-benchmark) | 5 changes, 5 languages, every week | Existing tests catch 46 of 107 planted bugs, with Catchwright's kept tests 101 of 107. Every count must match. |
+
+<!-- /proof:glance -->
 
 ## First study: 28 merged pull requests
 
@@ -49,15 +53,25 @@ every week as [the pinned benchmark](#the-pinned-benchmark), which fails when an
 
 ### Results
 
+<!-- proof:first -->
+
 | | Mutants caught |
 |---|---|
 | Authors' tests | 363 of 440 (83%) |
 | Catchwright-style tests | 398 of 440 (90%) |
-| Caught only by the agent | 37 |
+| Caught only by the agent | 38 |
 | Caught only by the authors | 3 |
+
+The agent's 398 is the authors' 363, plus the 38 only the agent caught, less the 3 only the
+authors caught. One of the 38 was also caught by the tests that existed before the change,
+in their own run, but missed when the authors' tests ran with them, so it is a flaky result.
+The other 37 were caught by no other run.
 
 - The agent's tests were as good as or better than the authors' on all 28 pull requests.
 - They caught bugs the authors' tests missed on 10 of the 28.
+
+<!-- /proof:first -->
+
 - Each pull request took about 3 to 10 minutes and 150k to 230k tokens.
 - In three projects the agent also wrote down behaviour that looked wrong in the
   merged code. Those are unconfirmed and haven't been reported upstream.
@@ -114,6 +128,8 @@ the authors. So TypeScript was run again on [immer](https://github.com/immerjs/i
 on 7 fixes merged between October and November 2026, each with the authors'
 tests taken out first and then scored again with them put back:
 
+<!-- proof:immer -->
+
 | Change | Before | Authors' tests | Catchwright |
 |---|---|---|---|
 | Symbol keys in patch paths | 11 of 15 | 13 of 15 | 13 of 15 |
@@ -125,11 +141,13 @@ tests taken out first and then scored again with them put back:
 | Reads of a revoked Map or Set draft | 5 of 5 | 5 of 5 | nothing to do |
 
 On the five changes with something to catch, the agent's kept tests caught 40
-of 45 mutants against 38 for the authors: as many on all five, and 2 more on
-one. Each kept file passed 10 of 10 runs and the full suite. Of the 5 left, the
-agent judged 4 to change nothing a caller can observe, and the fifth is a
+of 45 mutants against 38 for the authors: at least as many on all five, and 2 more
+on one. Each kept file passed 10 of 10 runs and the full suite. Of the 5 left, the
+agent judged all but one to change nothing a caller can observe, and the last is a
 StrykerJS false survivor (below). On the two changes the old tests already
 covered fully, Catchwright stopped before the agent, as it should.
+
+<!-- /proof:immer -->
 
 What this shows plainly: on TypeScript, Catchwright's tests match the authors'
 tests across two projects when written without seeing them, and on immer they
@@ -189,6 +207,8 @@ as many mutants as the authors' on 8 or more, catch more in total, and catch
 extra on at least 2. Every kept file must pass 10 of 10 runs and the suite, and
 must be an integration test.
 
+<!-- proof:integration -->
+
 | Language | Change | Boundary | Before | Authors | Agent |
 |---|---|---|---|---|---|
 | Python | sqlite-utils `553b23a`, FTS5 rank | SQLite | 2/18 | 3/18 | **17/18** |
@@ -201,11 +221,16 @@ must be an integration test.
 | Java | jsoup `4e381147`, redirect method | HTTP server | 12/26 | 22/26 | **26/26** |
 | Rust | tempfile `2632fb9`, relative paths | files | 0/5 | 5/5 | 5/5 |
 | Rust | tempfile `56c5934`, spooled rollover | files | 2/3 | 2/3 | **3/3** |
+| **Total** | | | **82/199** | **155/199** | **188/199** |
 
 "Before" is what the project's other tests already caught. The bar was met: the
 agent matched or beat the authors on 9 of 10, beat them on 7, and caught 188 of
-219 mutants to the authors' 155. Every kept file passed 10 of 10 runs and the
+199 mutants to the authors' 155. Every kept file passed 10 of 10 runs and the
 suite.
+
+<!-- /proof:integration -->
+
+<!-- proof:integration-large -->
 
 One more, larger change was scored before the round and run after it: jsoup
 `8ca4902f`, size limits on a streamed response body, across 5 files and 134
@@ -213,8 +238,10 @@ mutants. The existing tests caught 38 and the authors' 62; the agent's caught
 98. Its HTTP test file alone catches 99 (the run's one-mutant difference is a
 flaky existing test); it reaches the test server by adding a route to it at
 run time, which a reviewer may prefer done another way. Counting it, the agent
-matched or beat the authors on 10 of 11 and caught 286 of 353 mutants to their
+matched or beat the authors on 10 of 11 and caught 286 of 333 mutants to their
 217.
+
+<!-- /proof:integration-large -->
 
 What it found in Catchwright, all fixed:
 
@@ -250,14 +277,21 @@ What to keep in mind:
 The same comparison ran later on 5 real changes to
 [seikika](https://github.com/seikika/seikika)'s Rust CLI and connector, with integration tests.
 
-| | Planted bugs caught, of 57 |
-|---|---|
-| Tests that existed before the change | 24 |
-| The authors' own tests | 53 |
-| Catchwright's kept tests | **56** |
+<!-- proof:seikika -->
+
+| Change | Tests that existed before | The authors' tests | Catchwright's kept tests |
+|---|---|---|---|
+| seikika `294ac16f` | 1/11 | 10/11 | **11/11** |
+| seikika `81c84c26` | 0/8 | 8/8 | 8/8 |
+| seikika `9c75d755` | 19/23 | 22/23 | 22/23 |
+| seikika `b085a918` | 1/7 | 6/7 | **7/7** |
+| seikika `e7bf3f4d` | 3/8 | 7/8 | **8/8** |
+| **Total** | **24/57** | **53/57** | **56/57** |
 
 Catchwright's tests were ahead of the authors' on 3 changes and level on 2. Its one miss was on a
 change that only removed a unit test.
+
+<!-- /proof:seikika -->
 
 ## Challenging "can't be caught"
 
@@ -267,14 +301,16 @@ test. Its claims named 31 of the 52. A fresh agent was given the survivors and
 the claims, told the claims may be wrong, and asked to catch what it could. Its
 tests went through the same checks.
 
+<!-- proof:challenge -->
+
 | Change | Alive | Claimed | Claims wrong | Caught in all |
 |---|---|---|---|---|
-| jsoup `8ca4902f` | 36 | 18 | 10 | **28** |
-| unstorage `d72c1e5` | 5 | 3 | 3 | **5** |
+| jsoup `8ca4902f` | 36 | 18 | 10 | 28 |
+| unstorage `d72c1e5` | 5 | 3 | 3 | 5 |
 | sqlite-utils `cfcf5d7` | 5 | 5 | 1 | 1 |
 | sqlite-utils `553b23a` | 1 | 1 | 0 | 0 |
 | immer `182009b` | 2 | 1 | 1 | 1 |
-| immer `45a52a7` | 1 | 1 | 1 | **1** |
+| immer `45a52a7` | 1 | 1 | 1 | 1 |
 | immer `b4a70d1` | 2 | 2 | 0 | 0 |
 | **Total** | **52** | **31** | **16** | **36** |
 
@@ -285,21 +321,26 @@ The sqlite-utils claim it disproved was a real one: if an application registers
 its own `count()` in SQLite, a null count comes back as `None`, and the mutant
 then raises an error.
 
-Is that only a second try? On 4 of the changes, a separate copy got a plain
+<!-- /proof:challenge -->
+
+<!-- proof:challenge-plain -->
+
+Is that only a second try? On four of the changes, a separate copy got a plain
 extra round instead: the same survivors, without the claims and without being
-told to doubt them. It caught 24 of the 45 that the challenge round's 35 came
-from: 18 against 28 on jsoup, 0 against 1 on immer `45a52a7` (where the plain
-round made the same claim as the first agent), and the same on the other two.
+told to doubt them. It caught 24 of the 44 that the challenge round's 35
+came from: 18 against 28 on jsoup `8ca4902f`, 0 against 1 on immer `45a52a7` (where the plain round made the same claim as the first agent), and the same on the other two.
+
+<!-- /proof:challenge-plain -->
 
 What to keep in mind:
 
 - Two of the unstorage catches rest on a test that checks the encoding argument
   passed to `writeFile`, because the bytes on disk are the same either way. In
   the plain round the same two mutants also read as caught with no such test,
-  so the mutation tool may be noisy there; without them, 14 claims were wrong.
+  so the mutation tool may be noisy there; without them, <!-- proof:challenge-firm -->14<!-- /proof:challenge-firm --> claims were wrong.
 - Some jsoup catches read package-private state (the buffer pool, the cap), as
   in the first jsoup round.
-- 15 claims stand, now made by two agents. Most look right on reading (an
+- Of the claims, <!-- proof:challenge-stand -->15<!-- /proof:challenge-stand --> stand, now made by two agents. Most look right on reading (an
   `|=` that always sees equal flags, a sort key that never reaches the value),
   but they are still claims for you to check.
 - 7 changes is a small sample, and most of the gain is on one large change.
@@ -313,6 +354,8 @@ each changed region was undone instead, back to its old code (see
 tests, then with the authors' tests from the real pull request. Then the agent
 was briefed on the undos the existing tests missed, and its tests went through
 the usual checks.
+
+<!-- proof:undone -->
 
 | Change | Undos no old test noticed | Agent's tests catch | Authors' tests catch |
 |---|---|---|---|
@@ -339,13 +382,14 @@ them ends at "nothing to do" any more. The agent's tests matched or beat the
 authors' on all 16, and beat them on 4. Every kept file passed 10 of 10 runs
 and the suite.
 
+<!-- /proof:undone -->
+
 What to keep in mind:
 
-- 13 of the agent's 27 catches, and 15 of the authors' 22, are tests that
-  don't compile without the change, because they call a function or type it
-  added. That shows a test depends on the change, not that it checks every
+- Some catches are tests that don't compile without the change, because they call a function or
+  type it added: <!-- proof:undone-compile -->13 of the agent's 27 catches, and 15 of the authors' 22<!-- /proof:undone-compile -->. That shows a test depends on the change, not that it checks every
   behaviour; the mutation tool's own bugs inside the new code still test that.
-- The 10 caught by neither look uncatchable on reading, and the authors miss
+- The <!-- proof:undone-neither -->10<!-- /proof:undone-neither --> caught by neither look uncatchable on reading, and the authors miss
   them too: code this machine never compiles (Windows-only and non-Unix
   files), refactors that behave the same, and a check that another part of the
   same change made redundant. The agents say why in their notes.
@@ -506,6 +550,8 @@ project had before the change, with those plus the tests Catchwright kept in
 earlier rounds (written before this check existed), and with those plus the
 authors' own tests from the fix.
 
+<!-- proof:calls -->
+
 | Change | Language | Broken calls | Existing tests | + Catchwright's earlier tests | + authors' tests |
 |---|---|---|---|---|---|
 | seikika `81c84c26` | Rust | 1 | 0 | 1 | 1 |
@@ -529,6 +575,8 @@ could add at most one catch, so the bar of 5 could not be met, and the check
 ships off by default, behind `--calls`. Turned on, each broken call costs one
 run of the suite before the agent and one after.
 
+<!-- /proof:calls -->
+
 What to keep in mind:
 - The one call nobody catches, `buff.uncap()` in jsoup, looks as if it can't be
   caught: the cap it clears seems never to be set on that path. That is a
@@ -549,6 +597,8 @@ tests as they then stood, and with the tests Catchwright kept for the change in 
 No agent runs. The kept tests are stored in the repository, so the benchmark checks the measuring,
 not the writing.
 
+<!-- proof:bench -->
+
 | Case | Change | Existing tests | With Catchwright's kept tests | Time |
 |---|---|---|---|---|
 | Go | chi `9f8adb1`: keep the status after an empty `ReadFrom` | 0 of 4 | 4 of 4 | 2.5 min |
@@ -556,11 +606,14 @@ not the writing.
 | TypeScript | unstorage `5ab2f71`: base keys in the server | 8 of 18 | 18 of 18 | 1 min |
 | Java | jsoup `3c8350e2`: credentials across redirect origins | 6 of 16 | 16 of 16 | 2 min |
 | Python | sqlite-utils `cfcf5d7`: `analyze_column()` with nulls | 30 of 62 | 58 of 62 | 13 min |
+| **Total** | | **46 of 107** | **101 of 107** | |
 
 The counts include each changed region undone as one more planted bug, which the studies above
 didn't plant yet, so they differ a little from the tables above. Mutants that can't be built
 or run are counted too, and must match: 6 in tempfile and 1 in jsoup. Times are for one machine
-with the projects' dependencies already downloaded.
+with the projects' dependencies already downloaded. The counts come from `bench/cases.json`.
+
+<!-- /proof:bench -->
 
 It runs every Monday and on demand in GitHub Actions, one job per language, and locally with
 `npm run bench`. It doesn't run on every push: the five jobs take about 20 minutes of runner time together,
@@ -581,7 +634,7 @@ What to keep in mind:
 
 - 28 pull requests is a strong signal, not a benchmark. The projects are popular and well tested,
   which may flatter or hurt the agent.
-- The integration rounds cover 16 changes in 6 projects. They show the method holds across a real
+- The integration rounds cover <!-- proof:scope -->16 changes in 6 projects<!-- /proof:scope -->. They show the method holds across a real
   boundary. They don't show how it does on a large service with containers and a slow start.
 - Mutation testing measures whether tests notice changes to the code. It doesn't prove the tests
   describe the right behaviour. The review is still yours.

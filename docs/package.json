@@ -8,10 +8,12 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro check --minimumFailingSeverity warning && node scripts/check-reference.mjs && astro build && node scripts/check-links.mjs",
+    "build": "astro check --minimumFailingSeverity warning && node scripts/check-reference.mjs && node ../scripts/proof-tables.mjs --check && node scripts/check-examples.mjs && astro build && node scripts/check-links.mjs",
     "preview": "astro preview",
     "check:reference": "node scripts/check-reference.mjs",
-    "check:links": "node scripts/check-links.mjs"
+    "check:links": "node scripts/check-links.mjs",
+    "check:proof": "node ../scripts/proof-tables.mjs --check",
+    "check:examples": "node scripts/check-examples.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",

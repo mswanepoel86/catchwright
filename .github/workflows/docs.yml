@@ -6,9 +6,9 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'src/cli.ts', 'src/config.ts', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'src/cli.ts', 'src/config.ts', 'README.md', 'scripts/proof-tables.mjs', 'bench/cases.json', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', 'src/cli.ts', 'src/config.ts', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'src/cli.ts', 'src/config.ts', 'README.md', 'scripts/proof-tables.mjs', 'bench/cases.json', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:

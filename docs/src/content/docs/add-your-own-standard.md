@@ -20,13 +20,16 @@ clauses:
     why: Literal objects go stale when the schema changes.
     check: Reviewer looks for object literals of domain types.
     examples:
-      - situation: userFactory.build({ admin: true })
+      - situation: "userFactory.build({ admin: true })"
         expect: pass
         reason: Uses the factory.
-      - situation: const user = { id: 1, admin: true }
+      - situation: "const user = { id: 1, admin: true }"
         expect: fail
         reason: A literal that skips the factory.
 ```
+
+Put quotes around a value that contains `: ` or starts with `{`, as the two `situation` values
+above do. Without them, YAML reads the value as a mapping and the file doesn't load.
 
 The next `run` or `prepare` puts the clause into the brief with its reason and one good and one
 bad example.
@@ -48,7 +51,7 @@ review.
 Run `prepare` and open the brief:
 
 ```sh
-npx catchwright prepare --base origin/main --out /tmp/cw
+catchwright prepare --base origin/main --out /tmp/cw
 grep -A3 "ACME-FACTORIES" /tmp/cw/prompt.md
 ```
 

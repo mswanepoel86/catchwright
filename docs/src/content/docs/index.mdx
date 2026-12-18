@@ -21,7 +21,7 @@ leaves your suite green, and catches a bug your existing tests missed. Everythin
 with the reason in the report.
 
 ```text
-$ npx catchwright run --base origin/main
+$ catchwright run --base origin/main
 ...
 1 new test file(s) catch 2 of the 2 mutant(s) the existing tests missed.
 ```
@@ -53,6 +53,7 @@ $ npx catchwright run --base origin/main
 |---|---|
 | Know what Catchwright is, who it suits and what it costs | [Overview](overview/) |
 | Run it for the first time | [Getting started](getting-started/) |
+| Run it on every pull request | [Run in CI](run-in-ci/) |
 | Look up a command or flag | [CLI reference](cli/) |
 | Change a default in `.catchwright.json` | [Configuration](configuration/) |
 | Check what your language supports | [Languages](languages/) |
@@ -62,5 +63,7 @@ $ npx catchwright run --base origin/main
 | Know why it works the way it does | [How it works](how-it-works/) and the [decision records](decisions/) |
 | Build or change Catchwright | [Contributing](contributing/) |
 
-The agent runs on your own subscription or key, on your machine or CI runner. Catchwright itself
-makes no network calls and has no service or account.
+The agent runs on your own subscription or key, on your machine or CI runner, and sends your code
+to its own provider. Catchwright itself makes no network calls and has no service or account. It
+is not a sandbox: run it on code you trust, in a disposable checkout with no secrets in the
+environment. See [Limits](limits/#trust-and-safety).

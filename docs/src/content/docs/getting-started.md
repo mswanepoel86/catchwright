@@ -14,9 +14,10 @@ will differ.
 
 You need:
 
-- Node.js 20 or newer.
+- Node.js 22 or newer.
 - A git checkout of your project, on the branch with the change. The project's own test suite must
-  pass.
+  pass. Use a checkout you can throw away, as [Run it on code you trust](#run-it-on-code-you-trust)
+  explains.
 - Your project's test runner and its language's mutation tool:
 
 | Language | Test runner | Mutation tool | Install |
@@ -31,12 +32,36 @@ You need:
   CLI). Catchwright runs it with whatever subscription it is signed in with. It never asks for or
   stores a key. To use another agent, see [Use any agent](../use-any-agent/).
 
-## 1. Check that the tools are ready
+### Run it on code you trust
 
-From the project root, run:
+Catchwright is not a sandbox. The agent gets a shell and can write anywhere you can. Catchwright
+denies Claude Code and Copilot CLI only a short list of commands (`git`, `curl`, `wget`, `ssh`,
+`scp`, `npm publish`, `gh`), and a command of your own gets no limits. Every program it starts
+inherits your environment, secrets included, and your project's own build and tests run as you.
+Its clean-up after the agent covers only files git sees. Run it on code you trust, in a
+disposable checkout or clone, ideally in a container or CI runner with no secrets in the
+environment. [Limits](../limits/#trust-and-safety) gives the details.
+
+## 1. Install Catchwright
+
+Catchwright isn't on npm yet; the npm package comes later. Install it from a clone:
 
 ```sh
-npx catchwright doctor
+git clone https://github.com/mswanepoel86/catchwright
+cd catchwright
+npm ci
+npm run build
+npm link
+```
+
+`npm link` puts the `catchwright` command on your PATH. Check it with `catchwright --version`.
+
+## 2. Check that the tools are ready
+
+From the top level of your project's repository, run:
+
+```sh
+catchwright doctor
 ```
 
 `doctor` prints one line per language. A language with a project at the root shows `ready` and its
@@ -53,19 +78,23 @@ rust: no project found
 ```
 
 Run the install command it prints, then run `doctor` again until your language shows
-`typescript: ready (StrykerJS)`.
+`typescript: ready (StrykerJS)`. While a tool is missing, `doctor` exits with status 1.
 
-## 2. Commit your change
+## 3. Commit your change
 
 Commit the change you want tests for. Catchwright compares your working tree with the base
 commit, so uncommitted edits count as part of the change. When the agent edits a tracked file,
 Catchwright restores that file from the last commit, which would also throw away your own
 uncommitted edits to it.
 
-## 3. Score the tests you have
+If you stop a run with Ctrl-C, Catchwright puts back any file it had changed for the run, such as
+a planted bug, before it exits. If the process is killed outright, the next command refuses to
+start and names the files. Run `catchwright restore` to put them back.
+
+## 4. Score the tests you have
 
 ```sh
-npx catchwright score --base origin/main
+catchwright score --base origin/main
 ```
 
 `score` runs the mutation tool on the changed lines and undoes each changed region once. No agent
@@ -79,10 +108,10 @@ Two planted bugs got through. Those are what the agent will be asked to catch. I
 tests already catch everything, `run` still briefs the agent to look for real bugs. See
 [A bug hunt when nothing survives](../how-it-works/#a-bug-hunt-when-nothing-survives).
 
-## 4. Run the agent and the checks
+## 5. Run the agent and the checks
 
 ```sh
-npx catchwright run --base origin/main --issue issue.md
+catchwright run --base origin/main --issue issue.md
 ```
 
 `--issue` is optional. It names a file with the text of the issue or pull request description.
@@ -127,7 +156,7 @@ Each changed region was also undone, back to its old code, as one more planted b
 The exit status is 0 whenever the run finished, whatever it kept. It is 1 on an error and 2 on a
 mistake in the command line.
 
-## 5. Review and commit
+## 6. Review and commit
 
 The kept file is now in your working tree, next to your code. Read it as you would read a
 colleague's test, then commit it if you agree with it. [Review a run](../review-a-run/) lists what
@@ -143,4 +172,5 @@ Add the run directory to `.gitignore` once:
 
 - Change the defaults for your project in [`.catchwright.json`](../configuration/).
 - Write tests across a real database or server: [Integration tests](../integration-tests/).
+- Run it on every pull request: [Run in CI](../run-in-ci/).
 - If a step failed, find the message in [Troubleshooting](../troubleshooting/).

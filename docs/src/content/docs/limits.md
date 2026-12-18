@@ -13,9 +13,12 @@ Catchwright fits your change. Language limits are listed in more detail on
   across a real boundary on the same machine. Lower-level tests are the cheaper place to catch a
   bug.
 - It doesn't call a model or run a service. It drives an agent you already have and makes no
-  network calls itself. There is no account and nothing is uploaded.
-- It doesn't change your code or your existing tests. The agent may only add test files. A
-  stale test stays stale, and a bug stays in the code until you fix it.
+  network calls itself, and there is no account. The agent does send your code to its own
+  provider.
+- It doesn't keep changes to your code or your existing tests. The agent is told to only add
+  test files, and edits it makes to files git tracks are put back. A stale test stays stale, and
+  a bug stays in the code until you fix it.
+- It isn't a sandbox. See [Trust and safety](#trust-and-safety) below.
 - It doesn't commit, push or open pull requests. Kept tests are left in your working tree for
   you to review.
 - It doesn't report bugs anywhere. A suspected bug goes into your report with its failing test.
@@ -46,12 +49,19 @@ Catchwright fits your change. Language limits are listed in more detail on
 - The project's full suite must pass before the change is measured.
 - Catchwright needs the language's build files at the repository root. A Rust workspace or a
   TypeScript project in a subdirectory isn't found.
+- `--root` must be the repository's top level. A subdirectory is refused with the path to pass
+  instead.
 - In a TypeScript workspace, only the packages the change touches are tested. Packages that depend
   on them are not, so a break that only shows up downstream is left to your CI. Set
   `languages.typescript.suite` to widen the check.
 - When the agent edits a tracked file, Catchwright restores it from the last commit. Commit your
   change before a run, or you can lose uncommitted edits in that file. An untracked file the agent
-  changes can't be restored at all.
+  changes can't be restored at all, and changes to ignored files or files outside the repository
+  aren't seen.
+- While it measures, Catchwright changes some files in place: a planted bug in a source file, or a
+  test file moved aside. A run that is stopped (Ctrl-C, a kill, a hang-up or a crash) puts them back
+  before it exits. A run killed outright (`SIGKILL`, or the power goes) can't, so every command but
+  `doctor` refuses to start until you run `catchwright restore`.
 - Without `--head`, the change is every difference between the base commit and your working tree.
   If the base branch has moved on since you branched, its new commits count as part of your
   change. Use the merge base as `--base` in that case.
@@ -59,13 +69,23 @@ Catchwright fits your change. Language limits are listed in more detail on
 
 ### Trust and safety
 
-- The agent runs with file edits and a shell, because it has to run tests. `git`, network tools
-  and publishing commands are denied for Claude Code and GitHub Copilot CLI. A command of your own
-  gets no such limits. Run Catchwright where a shell for the agent is acceptable, such as a
-  container or a CI job.
+Catchwright is for code you trust. It is not a sandbox. Run it on a disposable checkout or clone,
+ideally in a container or a CI runner with no secrets in the environment and no privileged tokens.
+
+- The agent (Claude Code or GitHub Copilot CLI) runs with a shell and can write anywhere you can,
+  because it has to run tests.
+- For those two agents, Catchwright denies a short list of command prefixes: `git`, `curl`,
+  `wget`, `ssh`, `scp`, `npm publish` and `gh`. That is a denylist, not a sandbox: any other
+  program still runs. A command of your own gets no limits.
+- Every program Catchwright starts inherits its full environment, so a secret in a CI job's
+  environment reaches the agent's shell.
+- Your project's own build, tests and mutation tool run as you. Code in the change runs too.
+- The agent sends your code, the diff and the brief to its own provider.
+- The check after the agent covers only files git sees: tracked files and untracked files that
+  aren't ignored. It doesn't see ignored files, files outside the repository or network use.
 - The brief tells the agent to treat the issue, the diff and the code as data. A change that
-  contains instructions aimed at the agent can still influence it. The checks afterwards limit
-  what survives: only new test files that pass every gate are kept.
+  contains instructions aimed at the agent can still influence it. Only new test files that pass
+  every gate are kept, but anything the agent did outside the files git sees is not undone.
 - A project's own `gate` clauses are shown to the agent as enforced, but only Catchwright's four
   gates are checked in code.
 
@@ -83,4 +103,8 @@ These are planned and not available in 0.1:
 - More languages: C#, Kotlin, PHP, Ruby, C and C++, and Swift. See [Languages](../languages/#planned).
 - Support for Gradle and TestNG in Java, and for Mocha, ava, node:test and karma in JavaScript.
 - Running Catchwright on every pull request from a GitHub Action, as a paid feature. The command
-  line tool will stay fully usable without it. See [Licensing](../licensing/).
+  line tool will stay fully usable without it. See [Licensing](../licensing/). Until then,
+  [Run in CI](../run-in-ci/) gives a workflow job you can copy.
+- A package on npm. For now, install from a clone, as [Getting started](../getting-started/)
+  shows.
+- Failing a CI job on missed mutants. Every command exits 0 when it finishes, whatever it kept.

@@ -13,7 +13,7 @@ own, or any agent you drive by hand between `prepare` and `verify`.
 Sign in to the tool first, then pick it with `--agent` or the `agent` key:
 
 ```sh
-npx catchwright run --base origin/main --agent copilot --model gpt-5
+catchwright run --base origin/main --agent copilot --model gpt-5
 ```
 
 `claude` is the default. Catchwright starts the agent in the project root with the brief's path on
@@ -54,7 +54,7 @@ Split the run in two when the agent lives in your editor or you want to watch it
 1. Write the brief:
 
    ```sh
-   npx catchwright prepare --base origin/main --out /tmp/cw
+   catchwright prepare --base origin/main --out /tmp/cw
    ```
 
    ```text
@@ -71,7 +71,7 @@ Split the run in two when the agent lives in your editor or you want to watch it
 3. Check the result:
 
    ```sh
-   npx catchwright verify --out /tmp/cw
+   catchwright verify --out /tmp/cw
    ```
 
    `verify` prints the report and writes `report.md` and `report.json` to `/tmp/cw`.
@@ -79,7 +79,7 @@ Split the run in two when the agent lives in your editor or you want to watch it
 4. If the report lists mutants the agent judged equivalent, you can have a fresh agent try them:
 
    ```sh
-   npx catchwright challenge --out /tmp/cw --issue issue.md
+   catchwright challenge --out /tmp/cw --issue issue.md
    ```
 
    Give the new brief to a fresh agent session, then run `verify --out /tmp/cw` again. The earlier

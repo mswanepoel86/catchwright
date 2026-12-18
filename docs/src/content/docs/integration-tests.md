@@ -10,7 +10,7 @@ decide what is kept, and the mutation tool still plants bugs on the changed line
 ## Run it
 
 ```sh
-npx catchwright run --base origin/main --kind integration
+catchwright run --base origin/main --kind integration
 ```
 
 To make it the default for a project, set `"kind": "integration"` in `.catchwright.json`.

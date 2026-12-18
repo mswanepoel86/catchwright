@@ -1,0 +1,53 @@
+# Catchwright
+
+> Catchwright is a command-line tool (Node.js 22 or newer) that plants small bugs (mutants) on the lines a branch changed, using each language's own mutation tool, has a coding agent (Claude Code, GitHub Copilot CLI or any command) write unit or integration tests for the change, and keeps only the new test files that only add files, pass 10 runs out of 10, leave the full suite green and catch at least one planted bug the existing tests missed. It supports TypeScript and JavaScript (StrykerJS), Python (cosmic-ray), Java with Maven (PIT), Go (Gremlins) and Rust (cargo-mutants). It never commits; kept tests are left in the working tree. It is not a sandbox: run it on code you trust, in a disposable checkout with no secrets in the environment.
+
+Version 0.1 is not on npm yet. The CLI and configuration references are checked against the source on every docs build.
+
+## How to drive Catchwright
+
+- Install from a clone: `git clone https://github.com/mswanepoel86/catchwright && cd catchwright && npm ci && npm run build && npm link`. Then `catchwright --version` prints the version.
+- Run every command from the top level of the project's git repository (`--root` must be that top level). Commit the change first.
+- `catchwright doctor`: one line per language, `ready`, `missing tools` with install commands, or `no project found`. Exits 1 while a tool is missing.
+- `catchwright score --base origin/main --json`: the existing tests' score on the changed lines, with every mutant's id and status. No agent runs.
+- `catchwright run --base origin/main --out DIR`: the whole loop with Claude Code (`--agent copilot` for Copilot CLI, `--agent command` for your own command).
+- To use any other agent: `catchwright prepare --base origin/main --out DIR`, then have the agent follow `DIR/prompt.md` and write its notes to `DIR/notes.json`, then `catchwright verify --out DIR`.
+- `catchwright challenge --out DIR`: after `verify`, a brief for a fresh agent to catch what the last one said can't be caught; then `verify --out DIR` again.
+- `catchwright restore`: puts back files that a run killed outright (`SIGKILL`, power loss) left changed. Other commands refuse to start until it has run.
+- Exit codes: 0 when the command finished, whatever it kept; 1 on an error (for `doctor`, also a missing tool); 2 on a mistake in the command line.
+- The run directory (default `.catchwright/runs/<time>/`) holds `plan.json` (changed lines, baseline results, frozen settings for `verify`), `prompt.md` (the brief), `notes.json` (the agent's notes), `report.md` (the report as printed) and `report.json` (the same as data, every mutant with its status), plus `kept/`, `dropped/` and `suspected/` copies.
+
+## Start here
+
+- [Overview](https://mswanepoel86.github.io/catchwright/overview/): what Catchwright does, who it is for, what a run costs, and when to use something else.
+- [Getting started](https://mswanepoel86.github.io/catchwright/getting-started/): install, check your tools, score your existing tests, then run Catchwright on a branch and review what it kept.
+
+## Guides
+
+- [Use any agent](https://mswanepoel86.github.io/catchwright/use-any-agent/): Claude Code, GitHub Copilot CLI, a command of your own, or an agent in your editor through `prepare` and `verify`.
+- [Integration tests](https://mswanepoel86.github.io/catchwright/integration-tests/): tests that cross a real database, HTTP server, file system or child process.
+- [Run in CI](https://mswanepoel86.github.io/catchwright/run-in-ci/): a GitHub Actions job for pull requests.
+- [Add your own standard](https://mswanepoel86.github.io/catchwright/add-your-own-standard/): your project's own rules for tests in `.catchwright/standards.yaml`.
+- [Review a run](https://mswanepoel86.github.io/catchwright/review-a-run/): what to read in a report before you commit the kept tests.
+- [Troubleshooting](https://mswanepoel86.github.io/catchwright/troubleshooting/): messages, their causes and how to recover.
+
+## Reference
+
+- [CLI reference](https://mswanepoel86.github.io/catchwright/cli/): every command and option, with defaults, output and exit status.
+- [Configuration](https://mswanepoel86.github.io/catchwright/configuration/): every key in `.catchwright.json`.
+- [Languages](https://mswanepoel86.github.io/catchwright/languages/): what each language adapter supports, and its limits.
+- [Report and run files](https://mswanepoel86.github.io/catchwright/run-directory/): the run directory, the sections of `report.md`, and the `notes.json` format.
+- [Test-writing standard](https://mswanepoel86.github.io/catchwright/standard/): the clauses the agent is briefed with, and the four gates enforced in code.
+- [Glossary](https://mswanepoel86.github.io/catchwright/glossary/): the terms used across the docs.
+
+## Explanation
+
+- [How it works](https://mswanepoel86.github.io/catchwright/how-it-works/): the steps of a run, and why each check is there.
+- [Limits and non-goals](https://mswanepoel86.github.io/catchwright/limits/): what it doesn't do, what 0.1 can't do yet, and trust and safety.
+- [The proof](https://mswanepoel86.github.io/catchwright/proof/): how the approach was tested on real merged changes, and the limits of that evidence.
+- [Decision records](https://mswanepoel86.github.io/catchwright/decisions/): the main design choices and what they cost.
+
+## Optional
+
+- [Contributing](https://mswanepoel86.github.io/catchwright/contributing/): build and test Catchwright and change its docs.
+- [Licensing](https://mswanepoel86.github.io/catchwright/licensing/): MIT.

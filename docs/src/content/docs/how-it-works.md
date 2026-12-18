@@ -229,10 +229,19 @@ replace advisory ones, but not the gates. See the
 
 ## What the agent is allowed to do
 
-The agent runs with file edits and a shell, because it has to run tests. Git,
-network tools and publishing commands are denied on the command line, but the
-real protection is the check in step 4: nothing the agent does to existing
-files survives, and nothing it adds is kept without passing the gates. Run it
-on a machine or CI job where a shell is acceptable. See
+The agent runs with file edits and a shell, because it has to run tests. For
+Claude Code and Copilot CLI, Catchwright denies a short list of command
+prefixes (`git`, `curl`, `wget`, `ssh`, `scp`, `npm publish`, `gh`). That is a
+denylist, not a sandbox: the agent can still run any other program and write
+anywhere you can, and a command of your own gets no limits. Every program
+Catchwright starts inherits its full environment, secrets included.
+
+The check in step 4 decides what is kept, not what the agent could do: edits to
+tracked files are put back, new files that aren't passing tests are removed,
+and nothing is kept without passing the gates. It covers only files git sees,
+so ignored files, files outside the repository and network use are not
+checked. Run Catchwright on code you trust, on a disposable checkout, ideally
+in a container or CI runner with no secrets in the environment. See
+[Limits](../limits/#trust-and-safety),
 [decision 0003](../decisions/0003-agent-only-adds-test-files/) and
 [decision 0004](../decisions/0004-no-shell/).

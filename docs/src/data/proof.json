@@ -1,0 +1,93 @@
+{
+  "$comment": "The counts of the pinned benchmark come from bench/cases.json. The numbers behind docs/src/content/docs/proof.md and the Evidence paragraph of README.md. Change a number here, then run `node scripts/proof-tables.mjs` from the repository root to rewrite the marked tables and sentences. The docs build runs it with --check.",
+  "firstStudy": {
+    "pullRequests": 28,
+    "mutants": 440,
+    "authors": 363,
+    "agent": 398,
+    "onlyAgent": 38,
+    "onlyAgentFlaky": 1,
+    "onlyAuthors": 3,
+    "aheadOn": 10
+  },
+  "immer": [
+    { "change": "Symbol keys in patch paths", "mutants": 15, "before": 11, "authors": 13, "agent": 13 },
+    { "change": "Drafts inside a replacement Set", "mutants": 18, "before": 12, "authors": 15, "agent": 17 },
+    { "change": "Class-only shallow copy in `new Immer()`", "mutants": 8, "before": 3, "authors": 6, "agent": 6 },
+    { "change": "Set snapshots in `current()`", "mutants": 2, "before": 1, "authors": 2, "agent": 2 },
+    { "change": "Splice start index", "mutants": 2, "before": 1, "authors": 2, "agent": 2 },
+    { "change": "Patches of a draft written back", "mutants": 8, "before": 8, "authors": 8, "agent": null },
+    { "change": "Reads of a revoked Map or Set draft", "mutants": 5, "before": 5, "authors": 5, "agent": null }
+  ],
+  "integration": [
+    { "language": "Python", "project": "sqlite-utils", "commit": "553b23a", "what": "FTS5 rank", "boundary": "SQLite", "mutants": 18, "before": 2, "authors": 3, "agent": 17 },
+    { "language": "Python", "project": "sqlite-utils", "commit": "cfcf5d7", "what": "null counts", "boundary": "SQLite", "mutants": 58, "before": 29, "authors": 42, "agent": 53 },
+    { "language": "Go", "project": "chi", "commit": "9f8adb1", "what": "ReadFrom status", "boundary": "HTTP server", "mutants": 3, "before": 0, "authors": 3, "agent": 3 },
+    { "language": "TypeScript", "project": "unstorage", "commit": "5ab2f71", "what": "server base keys", "boundary": "HTTP server", "mutants": 16, "before": 8, "authors": 15, "agent": 16 },
+    { "language": "TypeScript", "project": "unstorage", "commit": "d72c1e5", "what": "atomic writes", "boundary": "files", "mutants": 49, "before": 18, "authors": 45, "agent": 44 },
+    { "language": "TypeScript", "project": "unstorage", "commit": "b530a65", "what": "ignore patterns", "boundary": "files", "mutants": 7, "before": 5, "authors": 6, "agent": 7 },
+    { "language": "Java", "project": "jsoup", "commit": "3c8350e2", "what": "credentials on redirect", "boundary": "HTTP server", "mutants": 14, "before": 6, "authors": 12, "agent": 14 },
+    { "language": "Java", "project": "jsoup", "commit": "4e381147", "what": "redirect method", "boundary": "HTTP server", "mutants": 26, "before": 12, "authors": 22, "agent": 26 },
+    { "language": "Rust", "project": "tempfile", "commit": "2632fb9", "what": "relative paths", "boundary": "files", "mutants": 5, "before": 0, "authors": 5, "agent": 5 },
+    { "language": "Rust", "project": "tempfile", "commit": "56c5934", "what": "spooled rollover", "boundary": "files", "mutants": 3, "before": 2, "authors": 2, "agent": 3 }
+  ],
+  "integrationLarge": { "project": "jsoup", "commit": "8ca4902f", "files": 5, "mutants": 134, "before": 38, "authors": 62, "agent": 98, "agentFileAlone": 99 },
+  "seikika": [
+    { "commit": "294ac16f", "mutants": 11, "before": 1, "authors": 10, "agent": 11 },
+    { "commit": "81c84c26", "mutants": 8, "before": 0, "authors": 8, "agent": 8 },
+    { "commit": "9c75d755", "mutants": 23, "before": 19, "authors": 22, "agent": 22 },
+    { "commit": "b085a918", "mutants": 7, "before": 1, "authors": 6, "agent": 7 },
+    { "commit": "e7bf3f4d", "mutants": 8, "before": 3, "authors": 7, "agent": 8 }
+  ],
+  "challenge": [
+    { "change": "jsoup `8ca4902f`", "alive": 36, "claimed": 18, "wrong": 10, "caught": 28, "plain": 18 },
+    { "change": "unstorage `d72c1e5`", "alive": 5, "claimed": 3, "wrong": 3, "caught": 5, "plain": 5 },
+    { "change": "sqlite-utils `cfcf5d7`", "alive": 5, "claimed": 5, "wrong": 1, "caught": 1, "plain": null },
+    { "change": "sqlite-utils `553b23a`", "alive": 1, "claimed": 1, "wrong": 0, "caught": 0, "plain": null },
+    { "change": "immer `182009b`", "alive": 2, "claimed": 1, "wrong": 1, "caught": 1, "plain": 1 },
+    { "change": "immer `45a52a7`", "alive": 1, "claimed": 1, "wrong": 1, "caught": 1, "plain": 0, "plainNote": "where the plain round made the same claim as the first agent" },
+    { "change": "immer `b4a70d1`", "alive": 2, "claimed": 2, "wrong": 0, "caught": 0, "plain": null }
+  ],
+  "challengeNoisy": 2,
+  "undone": [
+    { "change": "chi `3a33ba5`", "undos": 1, "agent": 1, "authors": 1 },
+    { "change": "chi `843cbef`", "undos": 2, "agent": 2, "authors": 2 },
+    { "change": "chi `878fe71`", "undos": 2, "agent": 2, "authors": 0 },
+    { "change": "chi `caf87e6`", "undos": 4, "agent": 4, "authors": 3 },
+    { "change": "chi `d12cc49`", "undos": 3, "agent": 3, "authors": 2 },
+    { "change": "unstorage `419921c`", "undos": 1, "agent": 1, "authors": 1 },
+    { "change": "tempfile `6e99572`", "undos": 4, "agent": 1, "authors": 1 },
+    { "change": "tempfile `8afa07a`", "undos": 2, "agent": 0, "authors": 0 },
+    { "change": "tempfile `bd2b267`", "undos": 6, "agent": 2, "authors": 2 },
+    { "change": "tempfile `e284782`", "undos": 1, "agent": 1, "authors": 1 },
+    { "change": "itertools `340c8e9`", "undos": 3, "agent": 3, "authors": 3 },
+    { "change": "bytes `60cbb77`", "undos": 1, "agent": 1, "authors": 1 },
+    { "change": "bytes `00cc5ff`", "undos": 3, "agent": 2, "authors": 2 },
+    { "change": "bytes `acd1e0f`", "undos": 1, "agent": 1, "authors": 1 },
+    { "change": "bytes `d9d5c59`", "undos": 1, "agent": 1, "authors": 1 },
+    { "change": "indexmap `9397ef4`", "undos": 2, "agent": 2, "authors": 1 }
+  ],
+  "undoneCompileOnly": { "agent": 13, "authors": 15 },
+  "calls": [
+    { "project": "seikika", "commit": "81c84c26", "language": "Rust", "broken": 1, "existing": 0, "withCatchwright": 1, "withAuthors": 1 },
+    { "project": "seikika", "commit": "9c75d755", "language": "Rust", "broken": 2, "existing": 2, "withCatchwright": 2, "withAuthors": 2 },
+    { "project": "seikika", "commit": "e7bf3f4d", "language": "Rust", "broken": 3, "existing": 2, "withCatchwright": 3, "withAuthors": 3 },
+    { "project": "jsoup", "commit": "3c8350e2", "language": "Java", "broken": 1, "existing": 1, "withCatchwright": 1, "withAuthors": 1 },
+    { "project": "jsoup", "commit": "8ca4902f", "language": "Java", "broken": 2, "existing": 1, "withCatchwright": 1, "withAuthors": 1 },
+    { "project": "sqlite-utils", "commit": "cfcf5d7", "language": "Python", "broken": 2, "existing": 1, "withCatchwright": 2, "withAuthors": 2 },
+    { "project": "chi", "commit": "878fe71", "language": "Go", "broken": 1, "existing": 0, "withCatchwright": 1, "withAuthors": 0 },
+    { "project": "chi", "commit": "d12cc49", "language": "Go", "broken": 1, "existing": 0, "withCatchwright": 1, "withAuthors": 1 }
+  ],
+  "callsNothingToMeasure": [
+    { "project": "seikika", "commit": "294ac16f" },
+    { "project": "seikika", "commit": "b085a918" },
+    { "project": "tempfile", "commit": "2632fb9" }
+  ],
+  "bench": [
+    { "case": "go-chi", "label": "Go", "change": "chi `9f8adb1`: keep the status after an empty `ReadFrom`", "time": "2.5 min" },
+    { "case": "rust-tempfile", "label": "Rust", "change": "tempfile `56c5934`: integer overflows and truncation", "time": "1 min" },
+    { "case": "ts-unstorage", "label": "TypeScript", "change": "unstorage `5ab2f71`: base keys in the server", "time": "1 min" },
+    { "case": "java-jsoup", "label": "Java", "change": "jsoup `3c8350e2`: credentials across redirect origins", "time": "2 min" },
+    { "case": "python-sqlite-utils", "label": "Python", "change": "sqlite-utils `cfcf5d7`: `analyze_column()` with nulls", "time": "13 min" }
+  ]
+}

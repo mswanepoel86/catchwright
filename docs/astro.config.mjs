@@ -23,7 +23,7 @@ export default defineConfig({
         { label: 'Start here', items: ['overview', 'getting-started'] },
         {
           label: 'Guides',
-          items: ['use-any-agent', 'integration-tests', 'add-your-own-standard', 'review-a-run', 'troubleshooting'],
+          items: ['use-any-agent', 'integration-tests', 'run-in-ci', 'add-your-own-standard', 'review-a-run', 'troubleshooting'],
         },
         {
           label: 'Reference',
