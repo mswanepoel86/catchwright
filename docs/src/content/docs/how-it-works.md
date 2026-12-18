@@ -63,15 +63,18 @@ would end with "nothing to do". [Decision 0005](../decisions/0005-undo-each-chan
 gives the reasons.
 
 Regions that only touch comments and blank lines are skipped, and so is a
-TypeScript change to types only (both versions compile to the same JavaScript).
+change to types or layout only: a TypeScript change whose two versions compile
+to the same JavaScript tokens, or a Python change whose two versions parse to
+the same syntax tree.
 When one region's old code doesn't build on its own, because it leans on
 another changed region, Catchwright undoes every change in that file together,
 and if that still doesn't build, the whole change at once. A file the change
-added is removed for the run, not emptied. An undo that never builds counts as
-an error and is left out of the score, as mutation tools do with mutants that
-don't compile. One exception: an undo that built and survived before the new
-tests, and no longer builds with them, counts as caught, because the new tests
-can't even compile without the change.
+added is removed for the run, not emptied. An undo that never builds, or that
+stops the tests from loading (in Python and TypeScript, a test file that no
+longer imports), counts as an error and is left out of the score, as mutation
+tools do with mutants that don't compile. One exception: an undo that built and
+survived before the new tests, and no longer builds with them, counts as caught,
+because the new tests can't even compile without the change.
 
 Rust runs its doctests for this check, as cargo-mutants does. At most 20 undo
 runs per language are made (`undoLimit`); turn the check off with `--no-undo`

@@ -255,7 +255,7 @@ async function mutateModule(ctx: AdapterContext, program: string, mod: string, f
   try {
     const cov = await coverage(ctx, cwd, pkgs, tmp);
     const base = ['unleash', '--coverage-profile', cov.profile, '--coverage-elapsed', goDuration(cov.ms)];
-    const dry = await gremlins(ctx, program, cwd, [...base, '--dry-run', ...pkgs], join(tmp, 'dry.json'));
+    const dry = await gremlins(ctx, program, cwd, [...base, '--dry-run', ...pkgs], join(tmp, 'dry.json'), true);
     const selected = selectMutations(parseReport(dry, mod), changed);
     const ids = selected.filter((m) => m.status === 'RUNNABLE').map((m) => m.id);
     ctx.log(`go: ${selected.length} mutants on changed lines in ${mod || '.'}, ${ids.length} covered`);
@@ -293,12 +293,19 @@ function hasTests(dir: string): boolean {
   }
 }
 
-/** Runs Gremlins and reads its report; a nonzero exit with a report is a verdict, not a failure. */
-async function gremlins(ctx: AdapterContext, program: string, cwd: string, args: string[], out: string): Promise<unknown> {
+/**
+ * Runs Gremlins and reads its report; a nonzero exit with a report is a verdict, not a failure.
+ * A real run that times out leaves its mutants without a verdict, so they count as errors. A dry
+ * run that times out lists no mutants at all, which would read as nothing to mutate, so it throws.
+ */
+async function gremlins(ctx: AdapterContext, program: string, cwd: string, args: string[], out: string, dry = false): Promise<unknown> {
   const cmd = { ...withOverride(ctx, 'mutate', [program], [...args, '-o', out]), cwd };
   const r = await exec(cmd);
   const report = readJson<unknown>(out);
   if (report !== undefined) return report;
+  if (r.timedOut && dry) {
+    throw new Error(`go: gremlins' dry run timed out after ${ctx.timeoutMs} ms in ${cwd}, so its mutants could not be listed; raise timeoutMinutes in .catchwright.json`);
+  }
   if (r.timedOut) {
     ctx.log(`go: gremlins timed out after ${ctx.timeoutMs} ms; its mutants count as errors`);
     return undefined;
@@ -432,9 +439,21 @@ const RULES = [
   'Put fixtures under `testdata/`. Keep tests deterministic: no network, sleeps, wall-clock time, or map-order assumptions.',
 ];
 
-/** go test's mark for a package that didn't compile. */
+/**
+ * go test's mark for a package that didn't compile or load; a block of compiler errors under its
+ * `# package` header; or a load error, which Go before 1.20 printed with no mark at all.
+ */
+const GO_BUILD_FAILED = [
+  /\[(?:build|setup) failed\]/,
+  /^# \S+.*\n\S+\.go:\d+:\d+: /m,
+  /^(?:\S+:\s)?(?:can't load package|no required module provides package|cannot find package|found packages \w+ \()/m,
+  /: import cycle not allowed/,
+];
+
+/** True when go test never ran a test: the code didn't build or load. */
 export function buildError(r: { stdout: string; stderr: string }): boolean {
-  return /\[(?:build|setup) failed\]/.test(`${r.stdout}\n${r.stderr}`);
+  const out = `${r.stdout}\n${r.stderr}`;
+  return GO_BUILD_FAILED.some((re) => re.test(out));
 }
 
 export const goAdapter: Adapter = {

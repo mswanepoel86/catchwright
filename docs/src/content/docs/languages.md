@@ -54,7 +54,14 @@ supported language without them is listed in the report as not checked.
 
 - pytest projects in `src/` or flat layouts (unittest-style tests work too).
 - Uses the project's `.venv` or `venv/`, then an active virtualenv, then `python3`.
-- Mutants on changed lines inside type annotations Python never evaluates are skipped.
+- With deferred annotations (`from __future__ import annotations`, or Python
+  3.14 and later), mutants in two kinds of annotation are skipped, because
+  they stay strings no test sees: the parameters and return of a function with
+  no decorators, and annotated variables inside a function body. Annotations in
+  a class body, at module level, or on a decorated function are mutated, since
+  pydantic, dataclasses, FastAPI and the like read them at run time.
+- A mutant that stops the tests from loading (an import that breaks, a file
+  that no longer parses) isn't counted as caught; it is left out as an error.
 - Limits: each mutant runs the suite (stopping at the first failure), which is
   slow on large suites. Poetry or conda environments must be activated.
 
@@ -67,6 +74,10 @@ supported language without them is listed in the report as not checked.
 - PIT runs every test in the module, using its per-test coverage to pick the
   tests that reach each mutant, so integration tests in another package
   (`org.acme.integration`) count.
+- Test classes whose names end in `IT` are skipped by PIT, as surefire skips
+  them, so a new test must not be named that way: it could never catch a
+  planted bug. A new test file that runs no test (no class matched, or every
+  test skipped) counts as failing.
 - Limits: Gradle and TestNG aren't supported in 0.1. A build whose full suite
   needs packaged jars needs a `suite` entry in `.catchwright.json`.
 

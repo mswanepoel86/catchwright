@@ -16,6 +16,8 @@ import {
   groupByModule,
   isJavaTestFile,
   javaAdapter,
+  javaBuildError,
+  javaNoTestsRan,
   javaTestCommand,
   lineFilterEntries,
   mapPitStatus,
@@ -171,12 +173,55 @@ test('testCommand: full suite, selected files across modules, user override', ()
 test('selectTestArgs leaves out -pl for the root module; the wrapper wins over mvn', () => {
   const root = project({ 'pom.xml': '<project/>', mvnw: '#!/bin/sh\n', 'mvnw.cmd': '' });
   try {
-    assert.deepEqual(selectTestArgs(root, ['src/test/java/a/BTest.java']), ['-Dtest=a.BTest', '-Dsurefire.failIfNoSpecifiedTests=false', '-DfailIfNoTests=false']);
+    // A single-module project needs no leniency: surefire itself fails when the class isn't there.
+    assert.deepEqual(selectTestArgs(root, ['src/test/java/a/BTest.java']), ['-Dtest=a.BTest']);
     assert.equal(mavenProgram(root), join(root, process.platform === 'win32' ? 'mvnw.cmd' : 'mvnw'));
     assert.equal(javaTestCommand(ctx(root)).argv[0], mavenProgram(root));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('selectTestArgs lets the other modules of a reactor build run no test', () => {
+  const root = project({ 'pom.xml': '<project><modules><module>core</module></modules></project>', 'core/pom.xml': '<project/>' });
+  try {
+    const lenient = ['-Dsurefire.failIfNoSpecifiedTests=false', '-DfailIfNoTests=false'];
+    assert.deepEqual(selectTestArgs(root, ['src/test/java/a/BTest.java']), ['-Dtest=a.BTest', ...lenient]);
+    assert.deepEqual(selectTestArgs(root, ['core/src/test/java/a/CTest.java']), ['-pl', 'core', '-am', '-Dtest=a.CTest', ...lenient]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** Maven output around surefire's per-module results, as `mvn -B test` prints it. */
+function mavenRun(...summaries: string[]): { code: number; stdout: string; stderr: string; timedOut: boolean; ms: number } {
+  const blocks = summaries.map((s) => `[INFO] Results:\n[INFO] \n[INFO] ${s}\n[INFO] `);
+  return { code: 0, stdout: `[INFO] Scanning for projects...\n${blocks.join('\n')}\n[INFO] BUILD SUCCESS\n`, stderr: '', timedOut: false, ms: 1 };
+}
+
+test('javaNoTestsRan says when surefire ran none of the selected tests, and only then', () => {
+  const ran = mavenRun('Tests run: 3, Failures: 0, Errors: 0, Skipped: 0');
+  ran.stdout = `[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.05 s -- in com.acme.CalcTest\n${ran.stdout}`;
+  assert.equal(javaNoTestsRan(ran), undefined);
+  // -am upstream modules run nothing; the selected module's tests count.
+  assert.equal(javaNoTestsRan(mavenRun('Tests run: 0, Failures: 0, Errors: 0, Skipped: 0', 'Tests run: 2, Failures: 0, Errors: 0, Skipped: 0')), undefined);
+  assert.match(javaNoTestsRan(mavenRun('Tests run: 0, Failures: 0, Errors: 0, Skipped: 0')) ?? '', /ran none of the selected tests \(Tests run: 0, Skipped: 0\)/);
+  assert.match(javaNoTestsRan(mavenRun('Tests run: 2, Failures: 0, Errors: 0, Skipped: 2')) ?? '', /Tests run: 2, Skipped: 2/);
+  assert.match(javaNoTestsRan(mavenRun()) ?? '', /ran no test from the selected classes/);
+  const colour = (t: string): string => `\u001b[1;32m${t}\u001b[m`;
+  assert.equal(javaNoTestsRan({ ...ran, stdout: `[INFO] ${colour('Tests run: 1, Failures: 0, Errors: 0, Skipped: 0')}\n[INFO] ${colour('BUILD SUCCESS')}` }), undefined);
+  // Quiet output (a user's -q) says nothing either way.
+  assert.equal(javaNoTestsRan({ code: 0, stdout: '', stderr: '', timedOut: false, ms: 1 }), undefined);
+  assert.equal(javaAdapter.noTestsRan?.(mavenRun()), javaNoTestsRan(mavenRun()));
+});
+
+test('javaBuildError spots any compile goal failing, and not failing tests', () => {
+  const r = (stdout: string) => ({ code: 1, stdout, stderr: '', timedOut: false, ms: 1 });
+  assert.equal(javaBuildError(r('[ERROR] COMPILATION ERROR :')), true);
+  assert.equal(javaBuildError(r('[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project x: Compilation failure')), true);
+  assert.equal(javaBuildError(r('[ERROR] Failed to execute goal org.jetbrains.kotlin:kotlin-maven-plugin:1.9.24:test-compile (test-compile) on project x: Compilation error. See log for more details')), true);
+  assert.equal(javaBuildError(r('[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:4.0.0-beta-1:compile (default-compile) on project x: Cannot compile')), true);
+  assert.equal(javaBuildError(r('[ERROR] Tests run: 3, Failures: 1\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project x: There are test failures.')), false);
 });
 
 test('mapPitStatus maps every PIT status', () => {
@@ -327,6 +372,7 @@ test('testGuide names the new test file, the style and how to run it', () => {
     assert.match(guide, /AssertJ/);
     assert.match(guide, /-pl core,web -am -Dtest=/);
     assert.match(guide, /only/i);
+    assert.match(guide, /must not end in IT: like surefire, the mutation run skips/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -115,6 +115,11 @@ export interface Adapter {
   /** True when a failed run never got past building: the code didn't compile, so no test judged it. */
   buildError?(r: ExecResult): boolean;
   /**
+   * For a passing run of chosen test files: why it proves nothing because none of their tests ran
+   * (Surefire runs no test from a class it can't find), or undefined. Such a run counts as failing.
+   */
+  noTestsRan?(r: ExecResult): string | undefined;
+  /**
    * Removes what the build made from test files that were taken out of the tree, when the test
    * runner would otherwise still find it (Maven runs compiled classes left in target/test-classes).
    */

@@ -328,6 +328,23 @@ test('a test the agent wrote for a suspected bug is run alone: a failing one is 
   }
 });
 
+test('verify drops a new test file whose run passes without running any of its tests', async () => {
+  const { root, base, cleanup } = repo();
+  try {
+    const out = join(root, '.catchwright', 'runs', 'n');
+    const plan = await prepare(settings(root, base, out));
+    write(root, 'test/empty.test.js', 'kills src/a.js:2\nNOTESTS\n');
+    write(root, 'test/real.test.js', 'kills src/a.js:3\n');
+    const counting = fakeAdapter({ noTestsRan: (r) => (r.stdout.includes('NO TESTS RAN') ? 'none of its tests ran' : undefined) });
+    const v = await verify(plan, { outDir: out, prune: false, log: quiet, adapters: [counting] });
+    assert.deepEqual(v.kept, ['test/real.test.js']);
+    assert.deepEqual(v.dropped, [{ file: 'test/empty.test.js', reason: 'fails', detail: 'none of its tests ran' }]);
+    assert.ok(!existsSync(join(root, 'test', 'empty.test.js')));
+  } finally {
+    cleanup();
+  }
+});
+
 test('a suspected-bug test that does not build, or whose command is refused, shows nothing and does not stop verify', async () => {
   const { root, base, cleanup } = repo();
   try {

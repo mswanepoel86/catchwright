@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  buildError,
   byModule,
   describeTests,
   filesPlan,
@@ -324,6 +325,37 @@ test('mutate skips files outside any module and reports a Gremlins failure', asy
   } finally {
     delete process.env.CW_FAKE_MODE;
   }
+});
+
+test('a dry run that times out is an error, not an empty change; a real run that times out leaves errors', async () => {
+  process.env.CW_FAKE_MODE = 'hang-dry';
+  try {
+    const c = { ...ctx(SINGLE, FAKE), timeoutMs: 1500 };
+    await assert.rejects(goAdapter.mutate(c, CHANGED), /dry run timed out after 1500 ms[\s\S]*timeoutMinutes/);
+    process.env.CW_FAKE_MODE = 'hang-run';
+    const run = await goAdapter.mutate(c, CHANGED);
+    // The 7 covered mutants never got a verdict; the uncovered one keeps its own.
+    assert.equal(run.mutants.filter((m) => m.status === 'error').length, 7);
+    assert.equal(run.mutants.filter((m) => m.status === 'no_coverage').length, 1);
+    assert.match(c.logs.join('\n'), /gremlins timed out after 1500 ms; its mutants count as errors/);
+  } finally {
+    delete process.env.CW_FAKE_MODE;
+  }
+});
+
+test('buildError spots code that did not build or load, and not a failing test', () => {
+  const r = (stdout: string, stderr = '') => ({ stdout, stderr });
+  assert.equal(buildError(r('FAIL\tgithub.com/x/y [build failed]')), true);
+  assert.equal(buildError(r('FAIL\tgithub.com/x/y [setup failed]')), true);
+  assert.equal(buildError(r('', '# github.com/x/y [github.com/x/y.test]\n./y_test.go:9:2: undefined: Foo\n')), true);
+  // Go before 1.20 printed a load error with no FAIL mark.
+  assert.equal(buildError(r('', 'y_test.go:4:2: no required module provides package github.com/z; to add it:\n')), true);
+  assert.equal(buildError(r('', "can't load package: package ./y: found packages y (y.go) and z (z_test.go)\n")), true);
+  assert.equal(buildError(r('', 'found packages y (y.go) and z (z_test.go) in /src/y\n')), true);
+  assert.equal(buildError(r('', 'package github.com/x/y\n\timports github.com/x/y: import cycle not allowed in test\n')), true);
+  // A failing test's own lines are indented and have no column.
+  assert.equal(buildError(r('--- FAIL: TestX (0.00s)\n    y_test.go:12: got 1, want 2\nFAIL\nFAIL\tgithub.com/x/y\t0.1s')), false);
+  assert.equal(buildError(r('--- FAIL: TestParse (0.00s)\n    parse_test.go:9: wrong error\n', 'go: downloading golang.org/x/text v0.3.0')), false);
 });
 
 test('tools checks go and the overriding mutation program', async () => {

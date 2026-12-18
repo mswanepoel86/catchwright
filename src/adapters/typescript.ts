@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { ranges } from '../diff.js';
 import { exec, tailLines } from '../exec.js';
 import { keep, onStop } from '../guard.js';
-import type { Adapter, AdapterContext, ChangedLines, Cmd, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
+import type { Adapter, AdapterContext, ChangedLines, Cmd, ExecResult, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
 import { has, NAME, onChangedLines, readJson, readText, toolCheck, withOverride } from './util.js';
 
 const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
@@ -606,15 +606,74 @@ function testGuide(root: string, sources: string[]): string {
   return lines.join('\n');
 }
 
+// ---- load failures ----
+
+/** A test ran and failed: vitest's and jest's counts, mocha's "1 failing". */
+const TEST_FAILED = [/^\s*Tests:?\s.*\b\d+ failed\b/m, /^\s*\d+ failing\b/m];
+/** A test file never loaded: it, or what it imports, didn't resolve, parse or compile. */
+const LOAD_FAILED = [
+  /Test suite failed to run/, // jest
+  // vitest: a file that collected no test (a failed beforeAll leaves its tests skipped, not 0).
+  /\(0 tests?\)/,
+  /\bFailed to load\b|\bTransform failed\b/, // vitest: "Error: Failed to load url", a parse error
+  /^\s*Tests\s+no tests\b/m, // vitest's summary when no file loaded
+  /No test files found|No tests found/, // vitest, jest: nothing to run
+  /\berror TS\d+:/, // tsc, when the test script type-checks first
+];
+/** A runner that printed no summary at all and died on its imports (mocha, node --test). */
+const CRASHED = /\bSyntaxError\b|Cannot find module|ERR_MODULE_NOT_FOUND/;
+const SUMMARY = /^\s*(?:Tests:?\s|Test Files\s|Test Suites:)|^\s*\d+ (?:passing|failing|pending)\b|^# (?:pass|fail) \d+/m;
+
+/**
+ * True when a failed run never got past loading the tests, so no test judged the code. A test
+ * that ran and failed wins: that is a real catch, even when another file didn't load.
+ */
+export function buildError(r: ExecResult): boolean {
+  if (r.code === 0 || r.timedOut) return false;
+  // eslint-disable-next-line no-control-regex
+  const text = `${r.stdout}\n${r.stderr}`.replace(/\u001b\[[\d;]*m/g, '');
+  if (TEST_FAILED.some((re) => re.test(text))) return false;
+  if (LOAD_FAILED.some((re) => re.test(text))) return true;
+  return !SUMMARY.test(text) && CRASHED.test(text);
+}
+
+interface TsNode {
+  kind: number;
+  getChildren(sf?: TsNode): TsNode[];
+  getText(sf?: TsNode): string;
+}
+
 interface Transpiler {
   transpileModule(text: string, o: { compilerOptions: Record<string, unknown>; fileName: string }): { outputText: string };
+  createSourceFile(fileName: string, text: string, target: number, setParentNodes?: boolean): TsNode;
   ScriptTarget: { ESNext: number };
   ModuleKind: { ESNext: number };
+  SyntaxKind: { EndOfFileToken: number; FirstJSDocNode: number; LastJSDocNode: number };
 }
 
 /**
- * True when both versions compile to the same JavaScript: a change to types only, which no
- * test can see. Uses the TypeScript the project resolves; without one, nothing is judged the same.
+ * The text of every token, in order. Layout between tokens is dropped; inside a token (a string,
+ * template or regex literal) every space counts, since it is part of the value.
+ */
+export function tokens(ts: Transpiler, fileName: string, text: string): string[] {
+  const { EndOfFileToken, FirstJSDocNode, LastJSDocNode } = ts.SyntaxKind;
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.ESNext, true);
+  const out: string[] = [];
+  const todo: TsNode[] = [sf];
+  while (todo.length > 0) {
+    const node = todo.pop() as TsNode;
+    if (node.kind === EndOfFileToken || (node.kind >= FirstJSDocNode && node.kind <= LastJSDocNode)) continue;
+    const kids = node.getChildren(sf);
+    if (kids.length > 0) todo.push(...[...kids].reverse());
+    else out.push(node.getText(sf));
+  }
+  return out.filter((t) => t !== '');
+}
+
+/**
+ * True when both versions compile to the same JavaScript: a change to types or layout only,
+ * which no test can see. Uses the TypeScript the project resolves; without one, nothing is
+ * judged the same.
  */
 export function sameRuntime(root: string, file: string, before: string, after: string): boolean {
   if (!/\.[cm]?tsx?$/.test(file)) return false;
@@ -624,13 +683,19 @@ export function sameRuntime(root: string, file: string, before: string, after: s
   } catch {
     return false;
   }
-  const js = (text: string): string =>
-    ts.transpileModule(text, {
-      fileName: file,
-      compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, removeComments: true, verbatimModuleSyntax: false },
-    }).outputText.replace(/\s+/g, ' ');
+  const out = file.endsWith('x') ? 'out.jsx' : 'out.js';
+  const js = (text: string): string[] =>
+    tokens(
+      ts,
+      out,
+      ts.transpileModule(text, {
+        fileName: file,
+        compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, removeComments: true, verbatimModuleSyntax: false },
+      }).outputText,
+    );
   try {
-    return js(before) === js(after);
+    const [a, b] = [js(before), js(after)];
+    return a.length === b.length && a.every((t, i) => t === b[i]);
   } catch {
     return false;
   }
@@ -646,5 +711,6 @@ export const typescriptAdapter: Adapter = {
   testCommand,
   mutate,
   tools,
+  buildError,
   sameRuntime,
 };

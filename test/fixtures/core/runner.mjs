@@ -3,6 +3,7 @@
 // fails if any test file contains BREAKSUITE. A line "expects <file> <text>"
 // fails unless that source file contains the text; "BUILDFAIL" in a source
 // file, or "NEEDS:x" without "DEF:x", makes the run print a build error and fail.
+// A test file containing NOTESTS passes but prints "NO TESTS RAN".
 import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -33,6 +34,7 @@ for (const f of targets) {
     if (!src.includes(want)) process.exit(1);
   }
   if (text.includes('FAIL')) process.exit(1);
+  if (text.includes('NOTESTS')) console.log('NO TESTS RAN');
   if (all && text.includes('BREAKSUITE')) process.exit(1);
   if (text.includes('FLAKY')) {
     const counter = join(root, '.catchwright', 'flaky-count');

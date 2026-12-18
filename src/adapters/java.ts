@@ -139,14 +139,47 @@ export function mavenProgram(root: string): string {
   return existsSync(join(root, wrapper)) ? join(root, wrapper) : 'mvn';
 }
 
-/** Surefire arguments that run only the given test files, building the modules they live in. */
+/** True when the root pom lists modules, so a build from the root runs more than one. */
+function hasModules(root: string): boolean {
+  return /<modules>/.test(readText(join(root, 'pom.xml')) ?? '');
+}
+
+/**
+ * Surefire arguments that run only the given test files, building the modules they live in.
+ * Whether the selected tests really ran is read from the output afterwards (javaNoTestsRan).
+ */
 export function selectTestArgs(root: string, files: string[]): string[] {
   const mods = [...new Set(files.map((f) => moduleOf(root, f)))];
   const args: string[] = [];
   if (!mods.includes('.')) args.push('-pl', mods.join(','), '-am');
-  // Upstream modules built by -am have none of these tests; that must not fail the run.
-  args.push(`-Dtest=${files.map(testClassName).join(',')}`, '-Dsurefire.failIfNoSpecifiedTests=false', '-DfailIfNoTests=false');
+  args.push(`-Dtest=${files.map(testClassName).join(',')}`);
+  // Other modules in the build (upstream ones -am adds, or the root's modules) have none of these
+  // tests; that must not fail the run. A single-module project needs no such leniency.
+  if (mods.length > 1 || !mods.includes('.') || hasModules(root)) args.push('-Dsurefire.failIfNoSpecifiedTests=false', '-DfailIfNoTests=false');
   return args;
+}
+
+/** Terminal colour codes, which a user's own Maven command may leave in. */
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+/** Surefire's summary line for a module (a per-class line goes on with ", Time elapsed"). */
+const SUREFIRE_SUMMARY = /Tests run: (\d+), Failures: \d+, Errors: \d+, Skipped: (\d+)\r?$/gm;
+
+/**
+ * Why a passing run of selected test files proves nothing: surefire ran none of their tests (no
+ * class matched, the class held no test the runner found, or every test was skipped). Undefined
+ * when tests ran, or when the output is too quiet to tell (no surefire summary, no BUILD SUCCESS).
+ */
+export function javaNoTestsRan(r: ExecResult): string | undefined {
+  const out = `${r.stdout}\n${r.stderr}`.replace(ANSI, '');
+  const totals = [...out.matchAll(SUREFIRE_SUMMARY)];
+  if (totals.length === 0 && !/BUILD SUCCESS/.test(out)) return undefined;
+  const run = totals.reduce((n, m) => n + Number(m[1]), 0);
+  const skipped = totals.reduce((n, m) => n + Number(m[2]), 0);
+  if (run - skipped > 0) return undefined;
+  return totals.length === 0
+    ? 'surefire ran no test from the selected classes (no class matched, or the runner found no test in it)'
+    : `surefire ran none of the selected tests (Tests run: ${run}, Skipped: ${skipped})`;
 }
 
 export function javaTestCommand(ctx: AdapterContext, files?: string[]): Cmd {
@@ -318,6 +351,7 @@ export function pitArgs(plan: PitPlan): string[] {
     '--timestampedReports=false',
     '--threads', String(plan.threads),
     // Failsafe's integration tests usually need a running system; surefire never runs them either.
+    // The agent's guide says so, since a kept test named *IT could never catch a mutant here.
     '--excludedTestClasses', '*IT',
     '--failWhenNoMutations=false',
   ];
@@ -667,7 +701,8 @@ function javaTestGuide(root: string, sources: string[]): string {
     'Put each unit test class in the same package as the class it tests, under the module\'s src/test/java,',
     'so it can reach package-private members. Integration tests can go where the project keeps its own (often an integration package);',
     'the mutation run uses every test in the module, so either place counts.',
-    'The class name must end in Test (surefire\'s default includes), and should not end in IT.',
+    'The class name must end in Test (surefire\'s default includes) and must not end in IT: like surefire, the mutation run skips',
+    'classes ending in IT, so such a test can never catch a planted bug and is dropped.',
     ...sources.map((s) => guideFor(root, s)),
     style.length > 0 ? `Existing tests use: ${style.join('; ')}. Write new tests the same way.` : 'No existing tests found; use JUnit 5 if it is on the test classpath, else JUnit 4.',
     `Run one test class: ${mavenProgram(root) === 'mvn' ? 'mvn' : './mvnw'} -B test${select} -Dtest=<package.ClassNameTest> -Dsurefire.failIfNoSpecifiedTests=false`,
@@ -688,9 +723,13 @@ async function javaTools(ctx: AdapterContext): Promise<ToolCheck[]> {
   return checks;
 }
 
-/** Maven's mark for code that didn't compile. */
+/**
+ * Maven's mark for code that didn't compile: the compiler plugin's own words, or any plugin's
+ * compile goal failing (Kotlin, Groovy and Scala plugins word their errors differently).
+ */
 export function javaBuildError(r: ExecResult): boolean {
-  return /COMPILATION ERROR|Compilation failure/.test(`${r.stdout}\n${r.stderr}`);
+  const out = `${r.stdout}\n${r.stderr}`;
+  return /COMPILATION ERROR|Compilation failure/.test(out) || /Failed to execute goal \S+:(?:compile|testCompile|test-compile|compileTests) \(/.test(out);
 }
 
 export const javaAdapter: Adapter = {
@@ -707,4 +746,5 @@ export const javaAdapter: Adapter = {
   mutate: javaMutate,
   tools: javaTools,
   buildError: javaBuildError,
+  noTestsRan: javaNoTestsRan,
 };

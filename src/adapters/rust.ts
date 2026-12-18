@@ -626,6 +626,37 @@ export function parseOutcomes(o: Outcomes, changed: ChangedLines): Mutant[] {
   return onChangedLines(out, changed);
 }
 
+/** Every mutant cargo-mutants lists before it tests any (mutants.out/mutants.json), or [] when it wrote none. */
+export function readListed(outDir: string): RawMutant[] {
+  const listed = readJson<unknown>(join(outDir, 'mutants.out', 'mutants.json'));
+  return Array.isArray(listed) ? (listed as RawMutant[]) : [];
+}
+
+function rawKey(m: RawMutant): string {
+  const { start, end } = m.span;
+  const genre = typeof m.genre === 'string' ? m.genre : Object.keys(m.genre ?? {}).join(',');
+  return `${m.file}:${start.line}:${start.column}-${end.line}:${end.column}:${genre}:${m.replacement ?? ''}`;
+}
+
+/**
+ * Adds the listed mutants that have no outcome (the run timed out or stopped before it got to
+ * them) as outcomes without a verdict, so they count as errors instead of vanishing from the score.
+ */
+export function withUnfinished(o: Outcomes, listed: RawMutant[]): { outcomes: Outcomes; unfinished: number } {
+  const done = new Map<string, number>();
+  for (const x of o.outcomes ?? []) {
+    const m = typeof x.scenario === 'string' ? undefined : x.scenario.Mutant;
+    if (m) done.set(rawKey(m), (done.get(rawKey(m)) ?? 0) + 1);
+  }
+  const extra: RawOutcome[] = [];
+  for (const m of listed) {
+    const left = done.get(rawKey(m)) ?? 0;
+    if (left > 0) done.set(rawKey(m), left - 1);
+    else extra.push({ scenario: { Mutant: m }, summary: 'Unfinished' });
+  }
+  return { outcomes: { ...o, outcomes: [...(o.outcomes ?? []), ...extra] }, unfinished: extra.length };
+}
+
 function oneLine(s: string): string {
   return s.replace(/\s*\n\s*/g, ' ');
 }
@@ -690,8 +721,11 @@ async function mutate(ctx: AdapterContext, changed: ChangedLines): Promise<Mutat
     const regs = registrationsForPackages(ctx.root, pkgs);
     ctx.log(`rust: ${cmd.argv.join(' ')}`);
     const r = await keepTreeClean(ctx.root, () => withRegistrations(ctx.root, regs, ctx.timeoutMs, () => exec(cmd)));
-    if (r.timedOut) ctx.log(`rust: cargo-mutants hit the ${ctx.timeoutMs} ms limit; reporting the mutants it finished`);
-    const mutants = parseOutcomes(readOutcomes(work, r), rs);
+    if (r.timedOut) ctx.log(`rust: cargo-mutants hit the ${ctx.timeoutMs} ms limit`);
+    const listed = readListed(work);
+    const { outcomes, unfinished } = withUnfinished(readOutcomes(work, r), listed);
+    if (unfinished > 0) ctx.log(`rust: ${unfinished} of the ${listed.length} mutants cargo-mutants listed have no outcome (${r.timedOut ? 'timed out' : `it stopped early, exit ${r.code}`}); they count as errors`);
+    const mutants = parseOutcomes(outcomes, rs);
     return { tool: TOOL, ms: Date.now() - started, mutants };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -837,9 +871,17 @@ async function tools(ctx: AdapterContext): Promise<ToolCheck[]> {
 /** cargo's own refusals, raised before anything compiles: a bad -p spec, a missing target, a bad flag. */
 const CARGO_REFUSAL = /^error: (?:specification `[^`]*` is ambiguous|package ID specification `[^`]*` did not match|no test target named|unexpected argument|failed to parse manifest|could not find `Cargo\.toml`).*$/m;
 
-/** rustc's own errors: the undone code didn't compile, so no test judged it. */
+/**
+ * True when no test judged the code: rustc's own errors, a build script that failed, or doctests
+ * that failed only because they didn't compile (each failure section says "Couldn't compile the
+ * test."; a doctest or test that ran and failed has a section without it).
+ */
 export function buildError(r: ExecResult): boolean {
-  return /^error: could not compile `/m.test(`${r.stderr}\n${r.stdout}`);
+  const out = `${r.stderr}\n${r.stdout}`;
+  if (/^error: (?:could not compile `|failed to run custom build command for `)/m.test(out)) return true;
+  const noCompile = out.match(/^Couldn't compile the test\.\r?$/gm)?.length ?? 0;
+  const failed = out.match(/^---- .+ stdout ----\r?$/gm)?.length ?? 0;
+  return noCompile > 0 && noCompile === failed;
 }
 
 export function commandError(r: ExecResult): string | undefined {

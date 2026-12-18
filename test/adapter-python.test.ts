@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AdapterContext } from '../src/types.js';
 import {
+  buildError,
   cosmicRayArgv,
   crConfig,
   crStatus,
@@ -17,12 +18,14 @@ import {
   isPythonTestFile,
   isSrcLayout,
   mutantTestArgv,
+  notLoaded,
   mutantTimeoutSecs,
   parseCosmicRayDump,
   parseSpans,
   parseWorkResult,
   pythonAdapter,
   pytestArgv,
+  sameRuntime,
   selectMutants,
   shlexJoin,
   suggestTestPath,
@@ -141,6 +144,60 @@ test('crStatus maps cosmic-ray outcomes', () => {
   assert.equal(crStatus(r('exception', 'incompetent')), 'error');
   assert.equal(crStatus(r('no-test', null)), 'error');
   assert.equal(crStatus(r('abnormal', null)), 'error');
+});
+
+// Recorded with pytest 9.2: a mutant broke an import (an @unique enum got a duplicate value).
+const COLLECT_ONE = [
+  '',
+  '=========================== short test summary info ============================',
+  "ERROR tests/test_mod.py - ValueError: duplicate values found in <enum 'Color'...",
+  '!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!',
+  '!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!',
+  '1 error in 0.17s',
+].join('\n');
+// -x --tb=no with two test modules: pytest stops at the first, with no "during collection".
+const COLLECT_X = 'ERROR tests/test_a.py\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 error in 0.10s\n';
+const COLLECT_TB = [
+  '_______________________ ERROR collecting tests/test_a.py _______________________',
+  "ImportError while importing test module '/p/tests/test_a.py'.",
+  "E   ImportError: cannot import name 'add' from 'mod'",
+  'ERROR tests/test_a.py',
+  '!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!',
+  '1 error in 0.15s',
+].join('\n');
+const ASSERT_FAIL = 'F\nFAILED tests/test_mod.py::test_add - assert -1 == 5\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 0.09s\n';
+const SETUP_ERROR = "..E\nERROR tests/test_c.py::test_c - AttributeError: module 'mod' has no attribute...\n2 passed, 1 error in 0.10s\n";
+
+test('crStatus: a mutant that stops the tests from loading is an error, not a catch', () => {
+  const killed = (output: string | null): Parameters<typeof crStatus>[0] => ({ worker_outcome: 'normal', test_outcome: 'killed', output, diff: null });
+  assert.equal(crStatus(killed(COLLECT_ONE)), 'error');
+  assert.equal(crStatus(killed(COLLECT_X)), 'error');
+  assert.equal(crStatus(killed(COLLECT_TB)), 'error');
+  assert.equal(crStatus(killed('\nno tests ran in 0.01s\n')), 'error');
+  assert.equal(crStatus(killed('2 deselected in 0.09s\n')), 'error');
+  assert.equal(crStatus(killed(ASSERT_FAIL)), 'killed');
+  assert.equal(crStatus(killed(SETUP_ERROR)), 'killed', 'a broken fixture ran the code');
+  assert.equal(crStatus(killed(`${COLLECT_TB}\n1 failed, 3 passed, 1 error in 0.2s`)), 'killed', 'a failing test wins');
+  assert.equal(crStatus(killed('custom runner: 1 problem\n')), 'killed', 'output it cannot read stays a catch');
+  assert.equal(crStatus(killed(null)), 'killed');
+});
+
+test('notLoaded reads unittest too', () => {
+  assert.equal(notLoaded('ImportError: Failed to import test module: test_a\nRan 1 test in 0.000s\nFAILED (errors=1)\n'), true);
+  assert.equal(notLoaded('\nRan 0 tests in 0.000s\n\nNO TESTS RAN\n'), true);
+  assert.equal(notLoaded('F\nRan 2 tests in 0.001s\nFAILED (failures=1)\n'), false);
+});
+
+test('buildError: no tests collected, or collection broke; a failing test is not one', () => {
+  const r = (code: number, stdout: string, extra: Partial<{ stderr: string; timedOut: boolean }> = {}) => ({ code, stdout, stderr: '', timedOut: false, ms: 1, ...extra });
+  assert.equal(pythonAdapter.buildError?.(r(5, '2 deselected in 0.09s\n')), true);
+  assert.equal(buildError(r(2, COLLECT_TB)), true);
+  assert.equal(buildError(r(1, COLLECT_X)), true);
+  assert.equal(buildError(r(4, '', { stderr: "ImportError while loading conftest '/p/conftest.py'.\nE   ImportError: cannot import name 'ad'" })), true);
+  assert.equal(buildError(r(1, ASSERT_FAIL)), false);
+  assert.equal(buildError(r(1, SETUP_ERROR)), false);
+  assert.equal(buildError(r(0, '2 passed in 0.1s')), false);
+  assert.equal(buildError(r(5, '', { timedOut: true })), false);
 });
 
 test('parseWorkResult reads recorded mutate-and-test output', () => {
@@ -314,6 +371,37 @@ test('tools reports what is missing, with install hints', async () => {
   for (const x of t) assert.ok(x.install.length > 0);
 });
 
+test('sameRuntime asks the project Python to compare syntax trees', { skip: !POSIX }, () => {
+  const root = tmp();
+  try {
+    // Stand-in: keeps what it was given, answers from a file.
+    fakeVenv(root, 'cat > given.json; cat answer 2>/dev/null; exit "$(cat code 2>/dev/null || echo 0)"');
+    writeFileSync(join(root, 'answer'), 'same\n');
+    assert.equal(pythonAdapter.sameRuntime?.(root, 'pkg/a.py', 'x = (1 +\n     2)\n', "x = 1 + 2  # it's\n"), true);
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'given.json'), 'utf8')), ['x = (1 +\n     2)\n', "x = 1 + 2  # it's\n"]);
+    writeFileSync(join(root, 'answer'), 'differs\n');
+    assert.equal(sameRuntime(root, 'pkg/a.py', 'x = 1\n', 'x = 2\n'), false);
+    writeFileSync(join(root, 'answer'), 'same\n');
+    writeFileSync(join(root, 'code'), '1');
+    assert.equal(sameRuntime(root, 'pkg/a.py', 'x = 1\n', 'x = (1\n'), false, 'a parse error is never the same');
+    assert.equal(sameRuntime(root, 'pkg/a.txt', 'x', 'x'), false, 'only Python files');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sameRuntime is false when Python cannot be run', { skip: !POSIX }, () => {
+  const root = tmp();
+  try {
+    mkdirSync(join(root, '.venv', 'bin'), { recursive: true });
+    writeFileSync(join(root, '.venv', 'pyvenv.cfg'), 'home = /usr/bin\n');
+    writeFileSync(join(root, '.venv', 'bin', 'python'), 'not a program');
+    assert.equal(sameRuntime(root, 'a.py', 'x = 1\n', 'x = 1\n'), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('mutate with nothing changed runs nothing', async () => {
   const run = await pythonAdapter.mutate(ctx(FLAT), new Map([['mylib/calc.py', []], ['gone.py', [1]]]));
   assert.deepEqual(run, { tool: 'cosmic-ray', ms: 0, mutants: [] });
@@ -366,19 +454,26 @@ test('mutate runs each selected mutant once and restores the source', { skip: !P
 
 test('mutate: a hung mutant is a timeout, a broken one an error', { skip: !POSIX }, async () => {
   const survived = join(FIX, 'mutate-and-test-survived.json');
-  const behave = `case "$3" in *BitOr_Add) echo MUTATED >> "$2"; sleep 30 ;; *BitOr_Mul) exit 3 ;; *) cat '${survived}' ;; esac`;
+  const noLoad = join(tmpdir(), `cw-py-noload-${process.pid}.json`);
+  writeFileSync(noLoad, JSON.stringify({ worker_outcome: 'normal', output: COLLECT_ONE, test_outcome: 'killed', diff: null }));
+  const behave = `case "$3" in *BitOr_Add) echo MUTATED >> "$2"; sleep 30 ;; *BitOr_Mul) exit 3 ;; *BitOr_RShift) cat '${noLoad}' ;; *) cat '${survived}' ;; esac`;
   const { root, file, original } = fakeProject('{}', behave);
   try {
-    const run = await pythonAdapter.mutate(ctx(root, { timeoutMs: 1500 }), new Map([['src/click/exceptions.py', [231]]]));
+    const c = ctx(root, { timeoutMs: 1500 });
+    const run = await pythonAdapter.mutate(c, new Map([['src/click/exceptions.py', [231]]]));
     const by = new Map(run.mutants.map((m) => [m.mutator, m.status]));
     assert.equal(run.mutants.length, 7);
     assert.equal(by.get('core/ReplaceBinaryOperator_BitOr_Add'), 'timeout');
     assert.equal(by.get('core/ReplaceBinaryOperator_BitOr_Mul'), 'error');
     assert.equal(by.get('core/ReplaceBinaryOperator_BitOr_Sub'), undefined);
     assert.equal(by.get('core/ReplaceBinaryOperator_BitOr_BitAnd'), 'survived');
+    assert.equal(by.get('core/ReplaceBinaryOperator_BitOr_RShift'), 'error');
+    assert.ok(c.logs.some((l) => l.includes('BitOr_RShift stopped the tests from loading')));
+    assert.ok(c.logs.some((l) => l.includes('BitOr_Mul could not be run')));
     assert.equal(readFileSync(file, 'utf8'), original);
   } finally {
     rmSync(root, { recursive: true, force: true });
+    rmSync(noLoad, { force: true });
   }
 });
 

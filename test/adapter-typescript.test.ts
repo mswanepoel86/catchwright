@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   addDevCommand,
+  buildError,
   guardTree,
   installed,
   isTestFile,
@@ -21,6 +22,7 @@ import {
   repoRelative,
   runnerArgs,
   runPrefix,
+  sameRuntime,
   strykerConfig,
   strykerPlugins,
   suggestTestPath,
@@ -518,4 +520,59 @@ test('repoRelative: names Stryker gave relative to a package become absolute', (
   const out = repoRelative(report, '/r/packages/ai');
   assert.deepEqual(Object.keys(out.files), ['/r/packages/ai/src/a.ts', '/abs/b.ts']);
   assert.equal(out.projectRoot, undefined);
+});
+
+// ---- load failures and same-runtime checks ----
+
+const run = (code: number, stdout: string, stderr = '') => ({ code, stdout, stderr, timedOut: false, ms: 1 });
+
+// Recorded with vitest 5.0.3 (CI=1), ANSI colours kept where the runner printed them.
+const VITEST_PARSE = [
+  ' \u001b[31m❯\u001b[39m test/a.test.ts (0 test)',
+  ' FAIL  test/a.test.ts [ test/a.test.ts ]',
+  'Error: Transform failed with 1 error:',
+  '[PARSE_ERROR] Expected `,` or `)` but found `{`',
+  ' Test Files  1 failed (1)',
+  '      Tests  no tests',
+].join('\n');
+const VITEST_MISSING = ' ❯ test/a.test.ts (0 test)\n FAIL  test/a.test.ts [ test/a.test.ts ]\nError: Cannot find module \'../src/m\' imported from /p/test/a.test.ts\n Test Files  1 failed | 1 passed (2)\n      Tests  1 passed (1)\n';
+const VITEST_FAIL = ' ❯ test/a.test.ts (1 test | 1 failed) 7ms\n   × add 6ms\n FAIL  test/a.test.ts > add\nAssertionError: expected -1 to be 5\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 1 passed (2)\n';
+// A beforeAll that throws on the code's answer: a real catch, its test is skipped.
+const VITEST_HOOK = ' ❯ test/b.test.ts (1 test | 1 skipped) 3ms\n⎯⎯ Failed Suites 1 ⎯⎯\n FAIL  test/b.test.ts [ test/b.test.ts ]\nError: bad\n Test Files  1 failed | 1 passed (2)\n      Tests  1 passed | 1 skipped (2)\n';
+const JEST_LOAD = " FAIL  test/a.test.ts\n  ● Test suite failed to run\n\n    Cannot find module '../src/m' from 'test/a.test.ts'\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 passed, 1 total\n";
+const JEST_FAIL = ' FAIL  test/a.test.ts\n  ● add\n\n    expect(received).toBe(expected)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\n';
+
+test('buildError: a suite that never loaded is not a catch; a failing test is', () => {
+  assert.equal(adapter.buildError?.(run(1, VITEST_PARSE)), true);
+  assert.equal(buildError(run(1, VITEST_MISSING)), true);
+  assert.equal(buildError(run(1, ' FAIL  a.test.ts\nError: Failed to load url ../src/m (resolved id: ../src/m)\n')), true);
+  assert.equal(buildError(run(1, 'No test files found, exiting with code 1\n')), true);
+  assert.equal(buildError(run(1, JEST_LOAD)), true);
+  assert.equal(buildError(run(2, "src/m.ts(1,7): error TS2322: Type 'string' is not assignable to type 'number'.\n")), true);
+  assert.equal(buildError(run(1, '', "/p/test/a.spec.js:3\n  it('x', () => {\n         ^\nSyntaxError: missing ) after argument list\n")), true, 'mocha died loading a file');
+  assert.equal(buildError(run(1, VITEST_FAIL)), false);
+  assert.equal(buildError(run(1, `${VITEST_MISSING}${VITEST_FAIL}`)), false, 'a failing test wins');
+  assert.equal(buildError(run(1, VITEST_HOOK)), false);
+  assert.equal(buildError(run(1, JEST_FAIL)), false);
+  assert.equal(buildError(run(1, '  1 passing (4ms)\n  1 failing\n\n  1) x:\n     SyntaxError: Unexpected token } in JSON\n')), false, 'mocha: a test failed');
+  assert.equal(buildError(run(1, 'Error: something else\n')), false);
+  assert.equal(buildError(run(0, VITEST_PARSE)), false);
+  assert.equal(buildError({ ...run(1, VITEST_PARSE), timedOut: true }), false);
+});
+
+test('sameRuntime compares tokens: layout and types are the same, spaces inside literals are not', () => {
+  const root = process.cwd();
+  const same = (a: string, b: string, file = 'a.ts'): boolean => sameRuntime(root, file, a, b);
+  assert.equal(adapter.sameRuntime?.(root, 'a.ts', 'let a=1;', 'let a = 1;'), true);
+  assert.equal(same('export const o = {a: 1, b: f(x,y)};', 'export const o = {\n  a: 1,\n  b: f(\n    x,\n    y\n  )\n};\n'), true, 'a pure reformat');
+  assert.equal(same('export function f(x: number) { return x; }', 'export function f(x: number | string): unknown {\n  return x;\n}'), true);
+  assert.equal(same('export const s = "a  b";', 'export const s = "a b";'), false, 'string literal');
+  assert.equal(same('export const t = `a  ${x}  b`;', 'export const t = `a ${x} b`;'), false, 'template literal');
+  assert.equal(same('export const u = `a  b`;', 'export const u = `a b`;'), false, 'template with no substitution');
+  assert.equal(same('export const r = /a  b/;', 'export const r = /a b/;'), false, 'regex literal');
+  assert.equal(same('export const r = /a b/g;', 'export const r = /a b/g ;'), true);
+  assert.equal(same('export const t = `a  ${x}  b`;', 'export const t =\n  `a  ${x}  b`;\n'), true, 'the same template, moved');
+  assert.equal(same('export const e = <b>a  b</b>;', 'export const e =\n  <b>a  b</b>;', 'a.tsx'), true);
+  assert.equal(same('export const e = <b>a  b</b>;', 'export const e = <b>a b</b>;', 'a.tsx'), false, 'JSX text');
+  assert.equal(same('export const x = 1;', 'export const x = 2;'), false);
 });

@@ -23,6 +23,9 @@ import {
   parseOutcomes,
   pkgSpec,
   commandError,
+  buildError,
+  readListed,
+  withUnfinished,
   registeredName,
   registrationBlock,
   registrationsForFiles,
@@ -37,7 +40,7 @@ import {
   withRegistrations,
   wrapperArgv,
 } from '../src/adapters/rust.js';
-import type { Outcomes } from '../src/adapters/rust.js';
+import type { Outcomes, RawMutant } from '../src/adapters/rust.js';
 
 const FIX = fileURLToPath(new URL('../../test/fixtures/rust/', import.meta.url));
 const WS = join(FIX, 'ws');
@@ -377,6 +380,74 @@ test('mutate fails clearly when cargo-mutants leaves no outcomes or the baseline
   rmSync(report, { force: true });
   rmSync(failed, { force: true });
   rmSync(root, { recursive: true, force: true });
+});
+
+test('withUnfinished adds listed mutants without an outcome as errors, with the usual ids', () => {
+  const recorded = JSON.parse(readFileSync(join(FIX, 'outcomes-toy.json'), 'utf8')) as Outcomes;
+  const listed = JSON.parse(readFileSync(join(FIX, 'mutants-toy.json'), 'utf8')) as Parameters<typeof withUnfinished>[1];
+  const changed: ChangedLines = new Map([['crates/a/src/lib.rs', [6]]]);
+  const all = withUnfinished(recorded, listed);
+  assert.equal(all.unfinished, 2);
+  const ms = parseOutcomes(all.outcomes, changed);
+  assert.equal(ms.length, 8);
+  assert.deepEqual(ms.filter((m) => m.status === 'error').map((m) => [m.id, m.replacement]), [
+    ['crates/a/src/lib.rs:6:10:BinaryOperator:>=', 'replace < with >= in clamp'],
+    ['crates/a/src/lib.rs:6:10:BinaryOperator:!=', 'replace < with != in clamp'],
+  ]);
+  // A finished run adds nothing; a run that finished none leaves every listed mutant an error.
+  assert.equal(withUnfinished(recorded, listed.slice(0, 6)).unfinished, 0);
+  const none = withUnfinished({ outcomes: [{ scenario: 'Baseline', summary: 'Success' }] }, listed);
+  assert.equal(none.unfinished, 8);
+  assert.ok(parseOutcomes(none.outcomes, changed).every((m) => m.status === 'error'));
+  // Two listed copies of one mutant need two outcomes.
+  const twice = withUnfinished({ outcomes: [{ scenario: { Mutant: listed[0] as RawMutant }, summary: 'CaughtMutant' }] }, [listed[0] as RawMutant, listed[0] as RawMutant]);
+  assert.equal(twice.unfinished, 1);
+  assert.deepEqual(readListed(join(FIX, 'no-such-dir')), []);
+});
+
+test('mutate reports mutants a timed-out or stopped cargo-mutants never finished as errors', async () => {
+  const root = copy(WS);
+  const report = join(root, '..', `${NAMEOF(root)}-report.json`);
+  const partial = join(root, '..', `${NAMEOF(root)}-partial.json`);
+  const recorded = JSON.parse(readFileSync(join(FIX, 'outcomes-toy.json'), 'utf8')) as Outcomes;
+  writeFileSync(partial, JSON.stringify({ outcomes: (recorded.outcomes ?? []).slice(0, 4) }));
+  process.env.CW_FAKE_REPORT = report;
+  process.env.CW_FAKE_OUTCOMES = partial;
+  process.env.CW_FAKE_LISTED = join(FIX, 'mutants-toy.json');
+  process.env.CW_FAKE_EXIT = '2';
+  const fake = [process.execPath, join(FIX, 'fake-cargo-mutants.mjs')];
+  const changed: ChangedLines = new Map([['crates/a/src/lib.rs', [6]]]);
+  const logs: string[] = [];
+  try {
+    const stopped = await rustAdapter.mutate({ ...ctx(root, { mutate: fake }), log: (m) => logs.push(m) }, changed);
+    assert.equal(stopped.mutants.length, 8);
+    assert.equal(stopped.mutants.filter((m) => m.status === 'survived').length, 3);
+    assert.equal(stopped.mutants.filter((m) => m.status === 'error').length, 5);
+    assert.match(logs.join('\n'), /5 of the 8 mutants cargo-mutants listed have no outcome \(it stopped early, exit 2\); they count as errors/);
+
+    process.env.CW_FAKE_HANG = '1';
+    logs.length = 0;
+    const late = await rustAdapter.mutate({ ...ctx(root, { mutate: fake }), timeoutMs: 1500, log: (m) => logs.push(m) }, changed);
+    assert.equal(late.mutants.filter((m) => m.status === 'error').length, 5);
+    assert.match(logs.join('\n'), /hit the 1500 ms limit[\s\S]*5 of the 8 mutants cargo-mutants listed have no outcome \(timed out\)/);
+  } finally {
+    for (const k of ['CW_FAKE_REPORT', 'CW_FAKE_OUTCOMES', 'CW_FAKE_LISTED', 'CW_FAKE_EXIT', 'CW_FAKE_HANG']) delete process.env[k];
+    for (const f of [report, partial, root]) rmSync(f, { recursive: true, force: true });
+  }
+});
+
+test('buildError spots code that never compiled, including doctests that only failed to compile', () => {
+  const r = (stdout: string, stderr = '') => ({ code: 101, stdout, stderr, timedOut: false, ms: 1 });
+  assert.equal(buildError(r('', 'error[E0425]: cannot find value `x`\nerror: could not compile `a` (lib test) due to 1 previous error')), true);
+  assert.equal(buildError(r('', 'error: failed to run custom build command for `a v0.1.0 (/src/a)`')), true);
+  const doc = (body: string) => `failures:\n\n---- src/lib.rs - add (line 3) stdout ----\n${body}\n\nfailures:\n    src/lib.rs - add (line 3)\n`;
+  const noCompile = 'error[E0425]: cannot find function `add2` in crate `a`\nerror: aborting due to 1 previous error\n\nCouldn\'t compile the test.';
+  assert.equal(buildError(r(doc(noCompile), 'error: doctest failed, to rerun pass `--doc`')), true);
+  // A doctest that ran and failed is a catch, also beside one that didn't compile.
+  const ran = 'Test executable failed (exit status: 101).\n\nstderr:\nthread \'main\' panicked at src/lib.rs:5:1:\nassertion failed';
+  assert.equal(buildError(r(doc(ran))), false);
+  assert.equal(buildError(r(`${doc(noCompile)}\n---- src/lib.rs - sub (line 9) stdout ----\n${ran}\n`)), false);
+  assert.equal(buildError(r('---- tests::t stdout ----\nthread \'tests::t\' panicked\n', 'error: test failed, to rerun pass `--lib`')), false);
 });
 
 function NAMEOF(path: string): string {

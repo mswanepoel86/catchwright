@@ -1,0 +1,250 @@
+[
+ {
+  "name": "crates/a/src/lib.rs:6:5: replace clamp -> i32 with 0",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 5
+   },
+   "end": {
+    "line": 12,
+    "column": 6
+   }
+  },
+  "replacement": "0",
+  "genre": "FnValue"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:5: replace clamp -> i32 with 1",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 5
+   },
+   "end": {
+    "line": 12,
+    "column": 6
+   }
+  },
+  "replacement": "1",
+  "genre": "FnValue"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:5: replace clamp -> i32 with -1",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 5
+   },
+   "end": {
+    "line": 12,
+    "column": 6
+   }
+  },
+  "replacement": "-1",
+  "genre": "FnValue"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:10: replace < with == in clamp",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 10
+   },
+   "end": {
+    "line": 6,
+    "column": 11
+   }
+  },
+  "replacement": "==",
+  "genre": "BinaryOperator"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:10: replace < with > in clamp",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 10
+   },
+   "end": {
+    "line": 6,
+    "column": 11
+   }
+  },
+  "replacement": ">",
+  "genre": "BinaryOperator"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:10: replace < with <= in clamp",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 10
+   },
+   "end": {
+    "line": 6,
+    "column": 11
+   }
+  },
+  "replacement": "<=",
+  "genre": "BinaryOperator"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:10: replace < with >= in clamp",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 10
+   },
+   "end": {
+    "line": 6,
+    "column": 11
+   }
+  },
+  "replacement": ">=",
+  "genre": "BinaryOperator"
+ },
+ {
+  "name": "crates/a/src/lib.rs:6:10: replace < with != in clamp",
+  "package": "toy-a",
+  "file": "crates/a/src/lib.rs",
+  "function": {
+   "function_name": "clamp",
+   "return_type": "-> i32",
+   "span": {
+    "start": {
+     "line": 5,
+     "column": 1
+    },
+    "end": {
+     "line": 13,
+     "column": 2
+    }
+   }
+  },
+  "span": {
+   "start": {
+    "line": 6,
+    "column": 10
+   },
+   "end": {
+    "line": 6,
+    "column": 11
+   }
+  },
+  "replacement": "!=",
+  "genre": "BinaryOperator"
+ }
+]

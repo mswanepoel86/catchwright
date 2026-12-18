@@ -137,7 +137,6 @@ function drop(plan: Plan, opts: VerifyOptions, files: string[], reason: DropReas
   for (const file of files) out.push({ file, reason, ...(detail ? { detail } : {}) });
 }
 
-/** Each file runs `plan.runs` times; one failure drops it. */
 /**
  * Why a test file failed: the lines that name it (a compiler or lint error is often far
  * above the end of a build log), then the end of the output.
@@ -223,6 +222,15 @@ export async function checkSuspects(
   return { candidates: out, bugs: bugs.map((b) => (b.test && checks.has(b.test) ? { ...b, check: checks.get(b.test) } : b)) };
 }
 
+/** Why one run of a new test file counts as failing, or undefined when it passed with tests that ran. */
+function runFailure(adapter: Adapter, file: string, argv: string[], r: ExecResult): string | undefined {
+  if (r.code === 0 && !r.timedOut) return adapter.noTestsRan?.(r);
+  const refused = adapter.commandError?.(r);
+  if (refused) throw new Error(commandRefused(adapter.lang, file, argv, refused));
+  return failureDetail(r, file);
+}
+
+/** Each file runs `plan.runs` times; one failure, or one run where none of its tests ran, drops it. */
 async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropped: Dropped[]): Promise<string[]> {
   const kept: string[] = [];
   for (const file of files) {
@@ -232,12 +240,10 @@ async function flakeRuns(plan: Plan, opts: VerifyOptions, files: string[], dropp
     let failedAt = 0;
     let tail = '';
     for (let i = 1; i <= plan.runs && failedAt === 0; i++) {
-      const r = await exec(cmd);
-      if (r.code !== 0 || r.timedOut) {
-        const refused = adapter.commandError?.(r);
-        if (refused) throw new Error(commandRefused(adapter.lang, file, cmd.argv, refused));
+      const why = runFailure(adapter, file, cmd.argv, await exec(cmd));
+      if (why !== undefined) {
         failedAt = i;
-        tail = failureDetail(r, file);
+        tail = why;
       }
     }
     if (failedAt === 0) kept.push(file);

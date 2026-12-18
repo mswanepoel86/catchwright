@@ -1,4 +1,5 @@
 // Python: pytest runs the tests, cosmic-ray mutates the changed lines.
+import { spawnSync } from 'node:child_process';
 import type { Dirent } from 'node:fs';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -152,11 +153,46 @@ export interface CrMutant extends Mutant {
   occurrence: number;
 }
 
+/** cosmic-ray counts any failed run as killed; one that never loaded the tests judged nothing. */
 export function crStatus(r: DumpResult | null): MutantStatus {
   if (!r || r.worker_outcome !== 'normal') return 'error';
   if (r.test_outcome === 'survived') return 'survived';
-  if (r.test_outcome === 'killed') return r.output === 'timeout' ? 'timeout' : 'killed';
-  return 'error';
+  if (r.test_outcome !== 'killed') return 'error';
+  if (r.output === 'timeout') return 'timeout';
+  return notLoaded(r.output ?? '') ? 'error' : 'killed';
+}
+
+/** A test ran and failed: pytest's count, a test's setup error (`file.py::test`), unittest's failures. */
+const TEST_FAILED = /\b\d+ failed\b|^ERROR \S*::|^FAILED \(.*\bfailures=/m;
+/** Collection broke: a module or conftest.py didn't import, or a file didn't parse. */
+const COLLECTION_ERROR = [
+  /\b\d+ errors? during collection\b/,
+  /^_* ?ERROR collecting /m,
+  /ImportError while (?:importing test module|loading conftest)/,
+  /Failed to import test module/,
+  // The short summary names a file, not a test (`file.py::test`), when collecting it failed.
+  /^ERROR (?:[^\s:]|:(?!:))+(?: - .*)?$/m,
+];
+/** A pytest summary line ("1 failed, 2 passed in 0.1s", "no tests ran in 0.1s"). */
+const PYTEST_SUMMARY = /\bin \d+(?:\.\d+)?s\b/;
+const RAN = /\b\d+ (?:passed|failed|xfailed|xpassed)\b/;
+
+/**
+ * True when a failed run never got to judge the code: the tests failed to collect, or none
+ * ran. A test that ran and failed wins, so a failed assert or a broken fixture stays a catch.
+ */
+export function notLoaded(output: string): boolean {
+  if (TEST_FAILED.test(output)) return false;
+  if (COLLECTION_ERROR.some((re) => re.test(output))) return true;
+  if (/^Ran 0 tests\b/m.test(output)) return true;
+  const summary = output.split('\n').reverse().find((l) => PYTEST_SUMMARY.test(l) && /\b(?:passed|failed|errors?|skipped|deselected|no tests ran)\b/.test(l));
+  return summary !== undefined && !RAN.test(summary);
+}
+
+/** pytest exits 5 when it collected no tests; otherwise the output says whether collection broke. */
+export function buildError(r: ExecResult): boolean {
+  if (r.code === 0 || r.timedOut) return false;
+  return r.code === 5 || notLoaded(`${r.stdout}\n${r.stderr}`);
 }
 
 function replacementOf(diff: string | null): string | undefined {
@@ -215,13 +251,24 @@ function assignIds(ms: CrMutant[]): CrMutant[] {
 
 // ---------- annotations ----------
 
-/** [startLine, startCol, endLine, endCol] of annotations Python never evaluates at run time. */
+/** [startLine, startCol, endLine, endCol] of annotations no code reads at run time, as far as can be told. */
 export type Spans = Record<string, Array<[number, number, number, number]>>;
 
-// Deferred annotations (PEP 563 future import, or Python 3.14+) are strings nobody runs:
-// mutants there are equivalent and would only show as survivors no test can kill.
+// Deferred annotations (PEP 563 future import, or Python 3.14+) are kept as strings, and a
+// mutant there only shows as a survivor no test can kill. But libraries read some of them at
+// run time (pydantic, dataclasses, FastAPI, functools.singledispatch, typing.get_type_hints),
+// so only two kinds are skipped: a plain function's parameters and return (a decorator may read
+// them, so a decorated function's are kept), and annotated variables inside a function body,
+// which nothing can reach. Class-body and module-level annotations are kept.
 const ANNOTATIONS_PY = `
 import ast, json, sys
+FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
+def span(a):
+    return [a.lineno, a.col_offset, a.end_lineno, a.end_col_offset]
+def signature(f):
+    a = f.args
+    args = a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
+    return [x.annotation for x in args if x is not None and x.annotation is not None] + ([f.returns] if f.returns else [])
 out = {}
 for path in sys.argv[1:]:
     try:
@@ -232,14 +279,16 @@ for path in sys.argv[1:]:
     if not (future or sys.version_info >= (3, 14)):
         continue
     spans = []
-    for node in ast.walk(tree):
-        anns = []
-        if isinstance(node, (ast.arg, ast.AnnAssign)):
-            anns.append(node.annotation)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            anns.append(node.returns)
-        spans += [[a.lineno, a.col_offset, a.end_lineno, a.end_col_offset] for a in anns if a is not None]
-    out[path] = spans
+    todo = [(tree, False)]
+    while todo:
+        node, in_func = todo.pop()
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.AnnAssign) and in_func:
+                spans.append(span(child.annotation))
+            if isinstance(child, FUNCS) and not child.decorator_list:
+                spans += [span(a) for a in signature(child)]
+            todo.append((child, isinstance(child, FUNCS) or (in_func and not isinstance(child, ast.ClassDef))))
+    out[path] = sorted(spans)
 print(json.dumps(out))
 `;
 
@@ -263,6 +312,37 @@ async function annotationSpans(ctx: AdapterContext, files: string[]): Promise<Sp
     return r.code === 0 ? parseSpans(r.stdout) : {};
   } catch {
     return {};
+  }
+}
+
+// ---------- same at run time ----------
+
+// Both sources come on stdin as JSON, so neither size nor quoting touches the command line.
+const SAME_PY = `
+import ast, json, sys
+before, after = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+print("same" if ast.dump(ast.parse(before)) == ast.dump(ast.parse(after)) else "differs")
+`;
+
+/**
+ * True when both versions parse to the same syntax tree: a change to layout or comments only
+ * (re-wrapped lines, brackets that change nothing, a trailing comma), which no test can see. Uses the project's Python; on
+ * any error nothing is judged the same.
+ */
+export function sameRuntime(root: string, file: string, before: string, after: string): boolean {
+  if (!file.endsWith('.py')) return false;
+  try {
+    const r = spawnSync(findPython(root), ['-I', '-c', SAME_PY], {
+      cwd: root,
+      input: JSON.stringify([before, after]),
+      encoding: 'utf8',
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+      timeout: 30_000,
+      maxBuffer: 1024 * 1024,
+    });
+    return r.status === 0 && r.stdout.trim() === 'same';
+  } catch {
+    return false;
   }
 }
 
@@ -337,7 +417,8 @@ async function runMutant(ctx: AdapterContext, plan: Plan, m: CrMutant): Promise<
   restore(ctx.root, plan.saved);
   const res = r.timedOut ? undefined : parseWorkResult(r.stdout);
   const status: MutantStatus = r.timedOut ? 'timeout' : crStatus(res ?? null);
-  if (status === 'error') ctx.log(`python: ${m.id} could not be run:\n${tailLines(r, 5)}`);
+  const why = res?.test_outcome === 'killed' ? 'stopped the tests from loading, so it is left out' : 'could not be run';
+  if (status === 'error') ctx.log(`python: ${m.id} ${why}:\n${tailLines(r, 5)}`);
   return toMutant(m, status, replacementOf(res?.diff ?? null));
 }
 
@@ -534,4 +615,6 @@ export const pythonAdapter: Adapter = {
   },
   mutate,
   tools,
+  buildError,
+  sameRuntime,
 };
