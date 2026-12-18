@@ -35,6 +35,8 @@ test('doctor and score on a repo with no supported project', async () => {
     assert.match(doc.out, /^typescript: no project found\npython: /);
     const sc = await capture(['score', '--root', root, '--base', base, '--head', 'HEAD']);
     assert.equal(sc.out, 'No changed source files in a supported language.');
+    const js = await capture(['score', '--root', root, '--base', base, '--head', 'HEAD', '--json']);
+    assert.deepEqual(JSON.parse(js.out), { langs: [] });
   } finally {
     cleanup();
   }

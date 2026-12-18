@@ -30,6 +30,32 @@ their coverage gates. It must pass before every commit, and CI runs it on every 
 tests need no language toolchains: adapters are tested against recorded tool output and small
 stand-in tools.
 
+## Run the benchmark
+
+The pinned benchmark scores five past changes, one per language, with the real mutation tools,
+and fails when any count differs from `bench/cases.json`. Run it before you push a change to
+`src/`, because CI runs it only weekly and on demand.
+
+You need the toolchains and mutation tools for the cases you run: Go 1.24 with gremlins 0.9.0,
+Rust 1.97 with cargo-mutants 27.1.0, pnpm through corepack, Java 21 with Maven, and Python 3.13.
+`.github/workflows/bench.yml` installs exactly these.
+
+```sh
+npm run bench                              # every case, about 20 minutes
+npm run bench -- --case go-chi,java-jsoup  # some of them
+```
+
+The checkouts go in `.bench/` and are reused, so a second run skips the downloads. When a count
+changes, the benchmark prints the case, what kind of change it is (a lost catch, a new catch, or a
+different set of mutants) and each mutant with its status. If you meant the change, record the new
+counts and say why in the commit:
+
+```sh
+npm run bench -- --update
+```
+
+To run it in CI before the weekly run, start the `bench` workflow from the Actions tab.
+
 ## Change the docs
 
 The docs are an [Astro Starlight](https://starlight.astro.build/) site in `docs/`. Pages are

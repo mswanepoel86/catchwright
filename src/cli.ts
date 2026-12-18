@@ -8,7 +8,7 @@ import { judge, worthChallenging } from './challenge.js';
 import type { Kind } from './types.js';
 import { loadConfig, type Config } from './config.js';
 import { changedHunks, changedLines } from './git.js';
-import { contextFor, mutateSteady, nothingToDo, prepare, readPlan, type Plan, type Settings } from './plan.js';
+import { contextFor, mutateSteady, nothingToDo, prepare, readPlan, tidy, type Plan, type Settings } from './plan.js';
 import type { Report } from './report.js';
 import { archiveRound, nextRound, run, writeReport } from './run.js';
 import { percent, score } from './score.js';
@@ -45,6 +45,7 @@ Options:
                     there instead of briefing the agent to look for real bugs
   --rechecks N      rerun the mutants the new tests are credited with N more
                     times and leave out any that change (default 1; 0 turns it off)
+  --json            score: print the result as JSON, one entry per language
   --out DIR         run directory (default .catchwright/runs/<time>)
   --root DIR        project root (default: current directory)
   -h, --help        this text
@@ -64,6 +65,7 @@ const OPTIONS = {
   'no-challenge': { type: 'boolean' },
   'no-undo': { type: 'boolean' },
   calls: { type: 'boolean' },
+  json: { type: 'boolean' },
   rechecks: { type: 'string' },
   'no-hunt': { type: 'boolean' },
   out: { type: 'string' },
@@ -147,20 +149,34 @@ async function doctor(s: Settings, print: (t: string) => void): Promise<void> {
   }
 }
 
-async function scoreOnly(s: Settings, print: (t: string) => void): Promise<void> {
+/** One language's result from `score --json`: the counts, and each mutant's id and status. */
+export interface ScoreEntry {
+  lang: string;
+  tool: string;
+  caught: number;
+  missed: number;
+  errors: number;
+  unsteady: number;
+  mutants: { id: string; status: string }[];
+}
+
+async function scoreOnly(s: Settings, print: (t: string) => void, json = false): Promise<void> {
   const { byAdapter } = route(s.root, await changedLines(s.root, s.base, s.head));
-  if (byAdapter.size === 0) {
-    print('No changed source files in a supported language.');
-    return;
-  }
+  const out: ScoreEntry[] = [];
+  if (byAdapter.size === 0 && !json) print('No changed source files in a supported language.');
   const files = [...byAdapter.values()].flatMap((c) => [...c.keys()]);
-  const all = s.undo === false ? [] : await changedHunks(s.root, s.base, s.head, files);
+  const all = s.undo === false || files.length === 0 ? [] : await changedHunks(s.root, s.base, s.head, files);
   for (const [a, changed] of byAdapter) {
     const hunks = undoable(a, all).filter((h) => changed.has(h.file));
-    const sc = score((await mutateSteady(a, contextFor(s, a.lang, [...changed.keys()]), { changed: [...changed], hunks, ...(s.calls ? { callLimit: s.callLimit } : {}) }, s.undoLimit, s.rechecks)).mutants);
+    tidy(a, s.root, [...changed.keys()], s.log);
+    const run = await mutateSteady(a, contextFor(s, a.lang, [...changed.keys()]), { changed: [...changed], hunks, ...(s.calls ? { callLimit: s.callLimit } : {}) }, s.undoLimit, s.rechecks);
+    const sc = score(run.mutants);
+    out.push({ lang: a.lang, tool: run.tool, caught: sc.caught, missed: sc.missed, errors: sc.errors, unsteady: sc.unsteady, mutants: run.mutants.map((m) => ({ id: m.id, status: m.status })) });
+    if (json) continue;
     const shaky = sc.unsteady > 0 ? `; ${sc.unsteady} more gave a different result when run again and are left out` : '';
     print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})${shaky}`);
   }
+  if (json) print(JSON.stringify({ langs: out }, null, 2));
 }
 
 /** The whole loop with the agent from the options and config. */
@@ -236,7 +252,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
       return 0;
     }
     case 'score':
-      await scoreOnly(s, print);
+      await scoreOnly(s, print, v.json === true);
       return 0;
     case 'doctor':
       await doctor(s, print);

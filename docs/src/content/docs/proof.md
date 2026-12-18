@@ -10,7 +10,8 @@ changed lines as the tests the authors wrote themselves? Each later feature was 
 way before it became a default.
 
 Every study on this page states its bar before the run where one was set, uses real merged
-changes, and lists what to keep in mind. None of these is a benchmark. The
+changes, and lists what to keep in mind. Each study ran once. Five of their changes now run again
+every week as [the pinned benchmark](#the-pinned-benchmark), which fails when any count moves. The
 [limits of the evidence](#limits-of-the-evidence) apply to all of them.
 
 ## At a glance
@@ -28,6 +29,7 @@ changes, and lists what to keep in mind. None of these is a benchmark. The
 | [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |
 | [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |
 | [Calls into other code](#calls-into-other-code) | 11 changes, 4 projects | Existing tests missed 6 of 13 broken calls. Tests the agent had already written caught 12, authors' 11. Off by default. |
+| [The pinned benchmark](#the-pinned-benchmark) | 5 changes, 5 languages, every week | Existing tests catch 46 of 107 planted bugs, with Catchwright's kept tests 101 of 107. Every count must match. |
 
 ## First study: 28 merged pull requests
 
@@ -533,6 +535,47 @@ What to keep in mind:
   reading of the code, not a test.
 - Swaps rarely qualify. In Java, Go and Rust only literals are swapped, and none
   of these changes had two literal arguments in a row to swap.
+
+## The pinned benchmark
+
+The studies above ran once. The pinned benchmark scores five of their changes again, one per
+language, with the real mutation tools at pinned versions, and fails when any count differs from
+the one recorded. It is there to catch a change to Catchwright that loses a catch, credits the
+existing tests with one they don't make, or plants a different set of mutants.
+
+For each change, the benchmark checks out the upstream commit, puts back the test files the
+authors changed in it as they were before, and runs `catchwright score` twice: with the project's
+tests as they then stood, and with the tests Catchwright kept for the change in the studies above.
+No agent runs. The kept tests are stored in the repository, so the benchmark checks the measuring,
+not the writing.
+
+| Case | Change | Existing tests | With Catchwright's kept tests | Time |
+|---|---|---|---|---|
+| Go | chi `9f8adb1`: keep the status after an empty `ReadFrom` | 0 of 4 | 4 of 4 | 2.5 min |
+| Rust | tempfile `56c5934`: integer overflows and truncation | 2 of 7 | 5 of 7 | 1 min |
+| TypeScript | unstorage `5ab2f71`: base keys in the server | 8 of 18 | 18 of 18 | 1 min |
+| Java | jsoup `3c8350e2`: credentials across redirect origins | 6 of 16 | 16 of 16 | 2 min |
+| Python | sqlite-utils `cfcf5d7`: `analyze_column()` with nulls | 30 of 62 | 58 of 62 | 13 min |
+
+The counts include each changed region undone as one more planted bug, which the studies above
+didn't plant yet, so they differ a little from the tables above. Mutants that can't be built
+or run are counted too, and must match: 6 in tempfile and 1 in jsoup. Times are for one machine
+with the projects' dependencies already downloaded.
+
+It runs every Monday and on demand in GitHub Actions, one job per language, and locally with
+`npm run bench`. It doesn't run on every push: the five jobs take about 20 minutes of runner time together,
+most of it sqlite-utils, whose whole suite runs once per planted bug, and the repository is on GitHub's free plan. [Decision 0012](../decisions/0012-pinned-benchmark/)
+gives the reasons.
+
+The benchmark found a bug while it was being built. A test class compiled from a test file that
+had since been deleted stayed in jsoup's `target/test-classes`, and Maven ran it, so the existing
+tests scored 16 of 16 instead of 6 of 16. Catchwright now removes such classes before the existing
+tests run.
+
+What to keep in mind:
+- Five changes in five projects. A problem that shows only in another project passes.
+- It needs GitHub and each project's package registry to be reachable, and each pinned tool to
+  still install.
 
 ## Limits of the evidence
 

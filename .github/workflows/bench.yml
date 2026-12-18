@@ -1,0 +1,85 @@
+# The pinned benchmark (scripts/bench.mjs): five past upstream changes, one per
+# language, scored with the real mutation tools before and after Catchwright's kept
+# tests. Every count must match bench/cases.json.
+#
+# It runs weekly and on demand, not on every push, to stay inside the free plan's
+# Actions minutes; run `npm run bench` locally before pushing a change to src/.
+name: bench
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: go-chi
+            lang: go
+          - case: rust-tempfile
+            lang: rust
+          - case: ts-unstorage
+            lang: typescript
+          - case: java-jsoup
+            lang: java
+          - case: python-sqlite-utils
+            lang: python
+    name: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci && npx tsc -p .
+
+      # Toolchains and mutation tools, each at a pinned version.
+      - if: matrix.lang == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.7'
+          cache: false
+      - if: matrix.lang == 'go'
+        run: |
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - if: matrix.lang == 'rust'
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup default 1.97.0
+      - if: matrix.lang == 'rust'
+        id: mutants-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-27.1.0-rust-1.97.0
+      - if: matrix.lang == 'rust' && steps.mutants-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-mutants@27.1.0
+      - if: matrix.lang == 'typescript'
+        run: corepack enable
+      - if: matrix.lang == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.lang == 'python'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - run: node scripts/bench.mjs --case "$CASE"
+        env:
+          CASE: ${{ matrix.case }}

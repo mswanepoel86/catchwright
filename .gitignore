@@ -3,6 +3,7 @@ node_modules/
 .catchwright/runs/
 docs/dist/
 docs/.astro/
+.bench/
 
 # Credentials never belong in the repo
 .env

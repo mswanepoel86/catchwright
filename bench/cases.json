@@ -1,0 +1,173 @@
+{
+  "note": "Each case is one past upstream change. The benchmark checks out the commit, puts the test files the authors changed in it (withhold) back as they were before, and scores the change twice with the real mutation tool: with the project's tests as they stood, then with the tests Catchwright kept for it (bench/kept/<name>/). Every count must match; run `npm run bench -- --update` after a change you meant to make, and say why in the commit.",
+  "cases": [
+    {
+      "name": "go-chi",
+      "lang": "go",
+      "repo": "https://github.com/go-chi/chi",
+      "commit": "9f8adb1aabaa8a91180a821111d3f8e668d1c0bf",
+      "change": "middleware: preserve status after empty ReadFrom",
+      "withhold": [
+        "middleware/wrap_writer_readfrom_test.go"
+      ],
+      "setup": [],
+      "kept": [
+        "middleware/zz_cw_readfrom_status_test.go"
+      ],
+      "expect": {
+        "before": {
+          "caught": 0,
+          "missed": 4,
+          "errors": 0,
+          "unsteady": 0
+        },
+        "after": {
+          "caught": 4,
+          "missed": 0,
+          "errors": 0,
+          "unsteady": 0
+        }
+      }
+    },
+    {
+      "name": "rust-tempfile",
+      "lang": "rust",
+      "repo": "https://github.com/Stebalien/tempfile",
+      "commit": "56c593477f84e6effd906c81fbc22b68b734c2ac",
+      "change": "Fix integer overflows and truncation",
+      "withhold": [
+        "tests/spooled.rs"
+      ],
+      "env": {
+        "RUST_TEST_THREADS": "1"
+      },
+      "setup": [],
+      "kept": [
+        "tests/spooled_tests.rs"
+      ],
+      "expect": {
+        "before": {
+          "caught": 2,
+          "missed": 5,
+          "errors": 6,
+          "unsteady": 0
+        },
+        "after": {
+          "caught": 5,
+          "missed": 2,
+          "errors": 6,
+          "unsteady": 0
+        }
+      }
+    },
+    {
+      "name": "ts-unstorage",
+      "lang": "typescript",
+      "repo": "https://github.com/unjs/unstorage",
+      "commit": "5ab2f71f5ddfa7b0a5da54806b769e686f05ea03",
+      "change": "fix(server): ignore query for base keys and reject HEAD/PUT on base keys",
+      "withhold": [
+        "test/server.test.ts"
+      ],
+      "config": {
+        "languages": {
+          "typescript": {
+            "suite": [
+              "pnpm",
+              "exec",
+              "vitest",
+              "run",
+              "--typecheck.enabled=false",
+              "--exclude",
+              "test/drivers/github.test.ts",
+              "--exclude",
+              "test/drivers/mongodb.test.ts"
+            ]
+          }
+        }
+      },
+      "setup": [
+        "pnpm install --frozen-lockfile",
+        "pnpm add -D --save-exact --ignore-workspace-root-check @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1"
+      ],
+      "kept": [
+        "test/server.catchwright.test.ts"
+      ],
+      "expect": {
+        "before": {
+          "caught": 8,
+          "missed": 10,
+          "errors": 0,
+          "unsteady": 0
+        },
+        "after": {
+          "caught": 18,
+          "missed": 0,
+          "errors": 0,
+          "unsteady": 0
+        }
+      }
+    },
+    {
+      "name": "java-jsoup",
+      "lang": "java",
+      "repo": "https://github.com/jhy/jsoup",
+      "commit": "3c8350e2299802991df1b665d5440d2f48a11aa3",
+      "change": "Avoid forwarding credentials across redirect origins",
+      "withhold": [
+        "src/test/java/org/jsoup/helper/HttpConnectionTest.java",
+        "src/test/java/org/jsoup/integration/ConnectTest.java"
+      ],
+      "setup": [],
+      "kept": [
+        "src/test/java/org/jsoup/helper/ZzCwRedirectOriginCredentialsTest.java"
+      ],
+      "expect": {
+        "before": {
+          "caught": 6,
+          "missed": 10,
+          "errors": 1,
+          "unsteady": 0
+        },
+        "after": {
+          "caught": 16,
+          "missed": 0,
+          "errors": 1,
+          "unsteady": 0
+        }
+      }
+    },
+    {
+      "name": "python-sqlite-utils",
+      "lang": "python",
+      "repo": "https://github.com/simonw/sqlite-utils",
+      "commit": "cfcf5d7c7c32e50585deccc6ce7f24177ad13f1e",
+      "change": "Fix analyze_column() handling of columns containing nulls",
+      "withhold": [
+        "tests/test_analyze_tables.py"
+      ],
+      "setup": [
+        "python3 -m venv .venv",
+        ".venv/bin/pip install --quiet -r {bench}/requirements-python.txt"
+      ],
+      "kept": [
+        "tests/test_analyze_column_nulls.py",
+        "tests/test_analyze_column_custom_count.py"
+      ],
+      "expect": {
+        "before": {
+          "caught": 30,
+          "missed": 32,
+          "errors": 0,
+          "unsteady": 0
+        },
+        "after": {
+          "caught": 58,
+          "missed": 4,
+          "errors": 0,
+          "unsteady": 0
+        }
+      }
+    }
+  ]
+}

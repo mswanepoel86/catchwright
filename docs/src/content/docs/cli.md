@@ -112,7 +112,33 @@ and with `--calls`, calls into other code on the changed lines are broken and co
 No agent runs and no files are written. `score` doesn't check first that the suite passes or that
 the tools are present; `run` and `prepare` do.
 
-Options: `--base`, `--head`, `--no-undo`, `--calls`, `--root`.
+With `--json`, `score` prints one JSON object instead, for a script or a CI step to read. Each
+language has its counts and every mutant with its status:
+
+```json
+{
+  "langs": [
+    {
+      "lang": "go",
+      "tool": "gremlins",
+      "caught": 4,
+      "missed": 0,
+      "errors": 0,
+      "unsteady": 0,
+      "mutants": [
+        { "id": "middleware/wrap_writer.go:223:7:CONDITIONALS_NEGATION", "status": "killed" },
+        { "id": "undo:middleware/wrap_writer.go:222", "status": "killed" }
+      ]
+    }
+  ]
+}
+```
+
+The example is shortened to two mutants: one from the mutation tool and the changed region undone. A status is `killed`, `survived`,
+`no_coverage`, `timeout`, `error` or `unsteady`. With no changed source file in a supported language,
+`langs` is empty.
+
+Options: `--base`, `--head`, `--no-undo`, `--calls`, `--rechecks`, `--json`, `--root`.
 
 ## catchwright doctor
 
@@ -147,6 +173,7 @@ key overrides the default.
 | `--calls` | | off | `calls` | Also breaks calls into other code on the changed lines (a call left out, two arguments swapped, an await dropped), each as one more planted bug. See [Calls into other code](../how-it-works/#calls-into-other-code). |
 | `--no-hunt` | | hunt on | `hunt` | When the existing tests catch every mutant, stops there instead of briefing the agent to look for real bugs. |
 | `--rechecks` | whole number, 0 or more | 1 | `rechecks` | Extra runs of the mutants the new tests are credited with. A mutant whose result changes is left out of the score. 0 turns this off. |
+| `--json` | | off | | `score` only: prints the result as JSON. See [catchwright score](#catchwright-score). |
 | `--out` | directory | `.catchwright/runs/<time>` | | The run directory. Required for `verify` and `challenge`. |
 | `--root` | directory | the current directory | | The project root. `.catchwright.json` is read from here. |
 | `-h`, `--help` | | | | Prints the usage text. |

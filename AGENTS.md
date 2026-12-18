@@ -14,9 +14,13 @@ explains the commands; the docs site in `docs/` explains the rest.
 ```sh
 npm ci            # install from the lockfile
 npm run check     # lint, workflow check, build, unit tests, coverage gates
+npm run bench     # the pinned benchmark: real mutation tools on five past changes
 ```
 
-`npm run check` must pass before every commit, and CI runs it on every push.
+`npm run check` must pass before every commit, and CI runs it on every push. Run
+`npm run bench` before pushing a change to `src/`: CI runs it only weekly and on
+demand. A count that moves fails it; record a change you meant with
+`npm run bench -- --update` and say why in the commit.
 
 ## Layout
 
