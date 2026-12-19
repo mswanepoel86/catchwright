@@ -11,6 +11,10 @@
 //   node scripts/user-path.mjs make  --case go-chi --dir DIR   build the repository in DIR
 //   node scripts/user-path.mjs check --case go-chi --dir DIR   check the run's report.json
 //
+// With --agent claude or --agent copilot, the repository is set up for that real agent instead
+// (the agent-path workflow), and check asks only that the run finished and the agent worked;
+// what a real agent keeps differs from run to run, so it is reported, not compared.
+//
 // Exit codes: 0 done, 1 the repository couldn't be built or the report is wrong, 2 bad usage.
 
 import { spawnSync } from 'node:child_process';
@@ -36,7 +40,7 @@ function git(dir, ...args) {
 
 const IDENT = ['-c', 'user.name=Catchwright user-path', '-c', 'user.email=user-path@example.invalid'];
 
-function make(c, dir) {
+function make(c, dir, agent) {
   if (c.repo === 'self') throw new Error('the user-path test runs the upstream cases only');
   const env = { ...process.env, ...(c.env ?? {}) };
   mkdirSync(dir, { recursive: true });
@@ -52,11 +56,9 @@ function make(c, dir) {
     sh('bash', ['-c', cmd.replaceAll('{bench}', BENCH)], { cwd: dir, env, stdio: ['ignore', 'inherit', 'inherit'] });
   }
   // The user's own agent: a command that copies in the tests kept for this change before.
-  const config = {
-    ...(c.config ?? {}),
-    agent: 'command',
-    command: ['cp', '-R', `${join(BENCH, 'kept', c.name)}/.`, '{root}'],
-  };
+  const config = agent
+    ? { ...(c.config ?? {}), agent }
+    : { ...(c.config ?? {}), agent: 'command', command: ['cp', '-R', `${join(BENCH, 'kept', c.name)}/.`, '{root}'] };
   writeFileSync(join(dir, '.catchwright.json'), `${JSON.stringify(config, null, 2).replaceAll('{bench}', BENCH)}\n`);
   git(dir, 'add', '-A');
   git(dir, ...IDENT, 'commit', '--quiet', '-m', 'Set up Catchwright');
@@ -108,13 +110,52 @@ function problemsIn(r, c) {
   return problems;
 }
 
-function check(c, dir) {
+/** For a real agent: what keeps the run from counting. */
+function agentProblems(c, r, agent) {
+  const problems = [];
+  if (r.version !== 1) problems.push(`report.json version ${r.version}, expected 1`);
+  if (r.agent?.kind !== agent) problems.push(`agent ${r.agent?.kind}, expected ${agent}`);
+  else if (r.agent.exit !== 0) problems.push(`the agent exited with ${r.agent.exit}`);
+  if ((r.plan?.skipped ?? []).length) problems.push(`skipped files: ${r.plan.skipped.join(', ')}`);
+  if (!(r.verdict?.langs ?? []).some((l) => l.lang === c.lang)) problems.push(`no ${c.lang} result`);
+  return problems;
+}
+
+/** For a real agent: what it kept, how long it took and what it cost, beside what the stored tests catch. */
+function agentLine(c, r, agent) {
+  const v = r.verdict ?? {};
+  const lang = (v.langs ?? []).find((l) => l.lang === c.lang);
+  const before = tally(lang?.before);
+  const after = tally(lang?.after);
+  const u = r.agent?.usage ?? {};
+  const cost = u.costUsd === undefined ? '' : `, $${u.costUsd.toFixed(2)}`;
+  const tokensIn = Math.round(((u.inputTokens ?? 0) + (u.cacheTokens ?? 0)) / 1000);
+  const tokens = u.inputTokens === undefined ? '' : `, ${tokensIn}k tokens in, ${Math.round((u.outputTokens ?? 0) / 1000)}k out`;
+  const seconds = Math.round((r.agent?.ms ?? 0) / 1000);
+  return `${c.name}: ${agent} kept ${v.kept?.length ?? 0} file(s), dropped ${v.dropped?.length ?? 0}; existing tests ${before.caught} of ${before.caught + before.missed}, with kept tests ${after.caught} of ${after.caught + after.missed} (the stored tests: ${c.expect?.after?.caught}); agent ${seconds} s${cost}${tokens}`;
+}
+
+function readReport(c, dir) {
   const path = join(dir, '.catchwright', 'run', 'report.json');
   if (!existsSync(path)) {
     console.error(`${c.name}: no report.json, so the run didn't finish`);
     process.exit(1);
   }
-  const r = JSON.parse(readFileSync(path, 'utf8'));
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function checkAgent(c, dir, agent) {
+  const r = readReport(c, dir);
+  console.log(agentLine(c, r, agent));
+  const problems = agentProblems(c, r, agent);
+  if (problems.length) {
+    console.error(`${c.name}: ${problems.join('; ')}`);
+    process.exit(1);
+  }
+}
+
+function check(c, dir) {
+  const r = readReport(c, dir);
   const problems = problemsIn(r, c);
   const lang = (r.verdict?.langs ?? []).find((l) => l.lang === c.lang);
   const n = (run) => {
@@ -135,10 +176,10 @@ function check(c, dir) {
   console.log(`${c.name}: report matches`);
 }
 
-const { values, positionals } = parseArgs({ options: { case: { type: 'string' }, dir: { type: 'string' } }, allowPositionals: true });
+const { values, positionals } = parseArgs({ options: { case: { type: 'string' }, dir: { type: 'string' }, agent: { type: 'string' } }, allowPositionals: true });
 const cmd = positionals[0];
-if ((cmd !== 'make' && cmd !== 'check') || !values.case || !values.dir) {
-  console.error('usage: node scripts/user-path.mjs make|check --case NAME --dir DIR');
+if ((cmd !== 'make' && cmd !== 'check') || !values.case || !values.dir || (values.agent !== undefined && values.agent !== 'claude' && values.agent !== 'copilot')) {
+  console.error('usage: node scripts/user-path.mjs make|check --case NAME --dir DIR [--agent claude|copilot]');
   process.exit(2);
 }
 const c = JSON.parse(readFileSync(join(BENCH, 'cases.json'), 'utf8')).cases.find((x) => x.name === values.case);
@@ -147,7 +188,8 @@ if (!c) {
   process.exit(2);
 }
 try {
-  if (cmd === 'make') make(c, resolve(values.dir));
+  if (cmd === 'make') make(c, resolve(values.dir), values.agent);
+  else if (values.agent) checkAgent(c, resolve(values.dir), values.agent);
   else check(c, resolve(values.dir));
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));

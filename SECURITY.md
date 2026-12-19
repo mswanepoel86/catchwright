@@ -14,14 +14,19 @@ a disclosure date with you and credit you in the release notes if you'd like.
 
 ## Credentials in this repository
 
-None are stored here, and three gates keep it that way:
+None are stored in the files, and three gates keep it that way. One workflow,
+`agent-path.yml`, may use one agent key kept as a repository secret
+(`ANTHROPIC_API_KEY` or `COPILOT_GITHUB_TOKEN`): it runs only when a
+maintainer starts it, never on a pull request, gives the key only to the step
+that runs the agent, and publishes nothing from a run whose files hold the key.
 
 - The `secrets` workflow scans every commit on every branch with a pinned,
   checksum-verified [gitleaks](https://github.com/gitleaks/gitleaks) on each
   push, each pull request and weekly, and fails the build on any finding.
 - `scripts/check-workflows.mjs` (part of `npm run lint` and CI) fails if a
-  workflow uses any secret other than the short-lived `GITHUB_TOKEN`, an
-  unpinned action, or a checkout that keeps its credentials.
+  workflow uses any secret other than the short-lived `GITHUB_TOKEN` (outside
+  that one exception), an unpinned action, or a checkout that keeps its
+  credentials.
 - `.githooks/pre-commit`, enabled by `npm install`, blocks a commit that adds
   a credential or a `.env`, `.pem`, `.key` or `.npmrc` file.
 

@@ -1,5 +1,6 @@
 // The report a reviewer reads: what the existing tests missed, what the new
 // tests catch, which files were kept, and why the rest were dropped.
+import type { Usage } from './agents.js';
 import type { ChallengeResult } from './challenge.js';
 import type { Plan } from './plan.js';
 import { isCaught, isMissed, percent, score } from './score.js';
@@ -26,7 +27,7 @@ export function clip(text: string, max: number): string {
 export interface Report {
   plan: Pick<Plan, 'base' | 'head' | 'sha' | 'runs' | 'skipped'>;
   verdict: Verdict;
-  agent?: { kind: string; ms: number; exit: number };
+  agent?: { kind: string; ms: number; exit: number; usage?: Usage };
   rounds: number;
   /** The challenge round's result, when one ran. */
   challenge?: ChallengeResult;
@@ -198,6 +199,17 @@ export function unsteadyLines(v: Verdict): string[] {
   return ['', `${one ? 'One mutant' : `${ids.size} mutants`} gave a different result when run again, which points at a flaky test or a slow run. ${one ? 'It is' : 'They are'} left out of the score.`];
 }
 
+/** The agent's cost and tokens for the footer, when its output gave them. */
+export function usageText(u: Usage | undefined): string {
+  if (!u) return '';
+  const parts = [
+    ...(u.costUsd !== undefined ? [`$${u.costUsd.toFixed(2)}`] : []),
+    ...(u.inputTokens !== undefined || u.cacheTokens !== undefined ? [`${Math.round(((u.inputTokens ?? 0) + (u.cacheTokens ?? 0)) / 1000)}k tokens in`] : []),
+    ...(u.outputTokens !== undefined ? [`${Math.round(u.outputTokens / 1000)}k out`] : []),
+  ];
+  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
 export function toMarkdown(r: Report): string {
   const v = r.verdict;
   const out = [
@@ -228,7 +240,7 @@ export function toMarkdown(r: Report): string {
   out.push(...survivors(v));
   out.push(...standardsLines(r.standards));
   if (r.plan.skipped.length > 0) out.push('', `Not checked (no supported build at the repo root): ${r.plan.skipped.map((f) => `\`${f}\``).join(', ')}.`);
-  const agent = r.agent ? `, agent ${r.agent.kind} ${Math.round(r.agent.ms / 1000)} s` : '';
+  const agent = r.agent ? `, agent ${r.agent.kind} ${Math.round(r.agent.ms / 1000)} s${usageText(r.agent.usage)}` : '';
   out.push('', `<sub>Base ${r.plan.base}, head ${r.plan.sha.slice(0, 12)}, ${r.rounds} round(s)${agent}, checks ${Math.round(v.ms / 1000)} s.</sub>`, '');
   return out.join('\n');
 }

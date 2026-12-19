@@ -125,7 +125,8 @@ expected tests, with the same counts as the [pinned benchmark](../proof/#the-pin
 steps took about 1 minute for Rust (tempfile), 2 for TypeScript (unstorage), 6 for Go (chi) and
 Java (jsoup), and 28 for Python (sqlite-utils, 62 planted bugs through cosmic-ray), before any
 agent time. Its agent is a command that copies in tests kept earlier, so it doesn't measure a
-model's time or cost.
+model's time or cost. The [agent-path workflow](https://github.com/mswanepoel86/catchwright/blob/main/.github/workflows/agent-path.yml)
+runs the same steps with Claude Code or Copilot CLI, to measure that.
 
 ## What you get
 

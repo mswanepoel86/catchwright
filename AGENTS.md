@@ -56,7 +56,10 @@ demand. A count that moves fails it; record a change you meant with
 9. **No credentials, ever.** This repository is meant to go public. Never
    commit a token, key, password or `.env` file, not even in a test or a
    comment. Copilot and other AI tools sign in through GitHub, and workflows
-   use only the short-lived `GITHUB_TOKEN`. Three gates enforce it: the
+   use only the short-lived `GITHUB_TOKEN`. The one exception is
+   `agent-path.yml`, started by hand only, which gives one agent key
+   (`ANTHROPIC_API_KEY` or `COPILOT_GITHUB_TOKEN`) to the one step that runs
+   the agent. Three gates enforce it: the
    `secrets` workflow scans every commit with gitleaks, `npm run lint` runs
    `scripts/check-workflows.mjs`, and the `.githooks/pre-commit` hook (set up
    by `npm install`) blocks a commit that adds one.

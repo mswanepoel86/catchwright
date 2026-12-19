@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CALL_DROPPED } from '../src/boundary.js';
-import { callLines, challengeLines, clip, headline, toMarkdown, undoLines, type Report } from '../src/report.js';
+import { callLines, challengeLines, clip, headline, toMarkdown, undoLines, usageText, type Report } from '../src/report.js';
 import { UNDO_MUTATOR } from '../src/undo.js';
 import type { Mutant } from '../src/types.js';
 import type { Verdict } from '../src/verify.js';
@@ -90,4 +90,12 @@ test('challengeLines notes when a manual challenger made no claim without invent
   const lines = challengeLines({ claims: 1, covered: ['a.go:2'], refuted: [], upheld: ['a.go:2'], challenger: { claims: 0 } }).join('\n');
   assert.match(lines, /The second agent made no claim of its own, so only the first agent says they can't be caught/);
   assert.doesNotMatch(lines, /exited with/);
+});
+
+test("the footer gives the agent's cost and tokens when its output had them", () => {
+  assert.equal(usageText(undefined), '');
+  assert.equal(usageText({ turns: 3 }), '');
+  assert.equal(usageText({ costUsd: 0.4234, inputTokens: 1500, cacheTokens: 58000, outputTokens: 3400 }), ' ($0.42, 60k tokens in, 3k out)');
+  const md = toMarkdown({ plan: { base: 'origin/main', sha: 'abcdef1234567890', runs: 10, skipped: [] }, verdict: verdict(), rounds: 1, agent: { kind: 'claude', ms: 61_000, exit: 0, usage: { costUsd: 1.5 } } });
+  assert.match(md, /agent claude 61 s \(\$1\.50\)/);
 });

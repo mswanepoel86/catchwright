@@ -34,7 +34,22 @@
     "agent": {
       "type": "object",
       "required": ["kind", "ms", "exit"],
-      "properties": { "kind": { "type": "string" }, "ms": { "type": "number" }, "exit": { "type": "integer" } }
+      "properties": {
+        "kind": { "type": "string" },
+        "ms": { "type": "number" },
+        "exit": { "type": "integer" },
+        "usage": {
+          "type": "object",
+          "description": "What the agent's own output says it used, summed over every round. Claude Code reports it; other agents don't.",
+          "properties": {
+            "costUsd": { "type": "number" },
+            "inputTokens": { "type": "number" },
+            "outputTokens": { "type": "number" },
+            "cacheTokens": { "type": "number", "description": "Prompt tokens read from or written to the model's cache." },
+            "turns": { "type": "number" }
+          }
+        }
+      }
     },
     "rounds": { "type": "integer", "minimum": 1 },
     "challenge": { "$ref": "#/$defs/challenge" },

@@ -76,6 +76,59 @@ export function agentCommand(spec: AgentSpec, job: AgentJob): Cmd {
   }
 }
 
+/** What an agent run cost, as far as the agent's own output says. */
+export interface Usage {
+  costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  /** Prompt tokens read from or written to the model's cache. */
+  cacheTokens?: number;
+  turns?: number;
+}
+
+function num(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+/**
+ * Usage from Claude Code's --output-format json result: its last line that is a JSON object.
+ * Other agents print no usage Catchwright can read, so theirs is undefined.
+ */
+export function agentUsage(kind: AgentKind, stdout: string): Usage | undefined {
+  if (kind !== 'claude') return undefined;
+  const line = stdout.trim().split('\n').reverse().find((l) => l.trimStart().startsWith('{'));
+  if (!line) return undefined;
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+  const u = (o['usage'] ?? {}) as Record<string, unknown>;
+  const cache = (num(u['cache_read_input_tokens']) ?? 0) + (num(u['cache_creation_input_tokens']) ?? 0);
+  const out: Usage = {
+    ...(num(o['total_cost_usd']) !== undefined ? { costUsd: num(o['total_cost_usd']) } : {}),
+    ...(num(u['input_tokens']) !== undefined ? { inputTokens: num(u['input_tokens']) } : {}),
+    ...(num(u['output_tokens']) !== undefined ? { outputTokens: num(u['output_tokens']) } : {}),
+    ...(cache > 0 ? { cacheTokens: cache } : {}),
+    ...(num(o['num_turns']) !== undefined ? { turns: num(o['num_turns']) } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Two usages added up; a figure missing from either side stays missing, so a total is never short. */
+export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  const out: Usage = {};
+  for (const k of ['costUsd', 'inputTokens', 'outputTokens', 'cacheTokens', 'turns'] as const) {
+    const x = a[k];
+    const y = b[k];
+    if (x !== undefined && y !== undefined) out[k] = x + y;
+  }
+  return out;
+}
+
 export async function runAgent(spec: AgentSpec, job: AgentJob): Promise<ExecResult> {
   return exec(agentCommand(spec, job));
 }

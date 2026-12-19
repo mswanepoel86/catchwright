@@ -3,7 +3,7 @@
 // claims that what survives can't be caught.
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAgent, type AgentSpec } from './agents.js';
+import { addUsage, agentUsage, runAgent, type AgentSpec, type Usage } from './agents.js';
 import { claimFor, judge, worthChallenging, type ChallengeResult } from './challenge.js';
 import { tailLines } from './exec.js';
 import { diffText, snapshot } from './git.js';
@@ -62,7 +62,7 @@ export function archiveRound(outDir: string, round: number): void {
 }
 
 /** A challenge round: a fresh agent tries to catch what the last round said can't be caught. */
-async function challengeRound(s: RunSettings, plan: Plan, last: Verdict): Promise<{ verdict: Verdict; result: ChallengeResult; standing: Equivalent[]; ms: number } | undefined> {
+async function challengeRound(s: RunSettings, plan: Plan, last: Verdict): Promise<{ verdict: Verdict; result: ChallengeResult; standing: Equivalent[]; ms: number; usage?: Usage } | undefined> {
   const claims = last.notes.equivalent;
   if (!worthChallenging(claims, last.langs.map((l) => l.after))) return undefined;
   const next = await nextRound(s, plan, last, claims);
@@ -78,7 +78,8 @@ async function challengeRound(s: RunSettings, plan: Plan, last: Verdict): Promis
   // Claims the round couldn't judge stand too: nothing showed them wrong.
   const upheld = before.filter((m) => result.upheld.includes(m.id) || (result.unjudged ?? []).includes(m.id));
   const standing = again.length > 0 ? again : claims.filter((c) => upheld.some((m) => claimFor(m, [c], before) !== undefined));
-  return { verdict, result, standing, ms: r.ms };
+  const usage = agentUsage(s.agent.kind, r.stdout);
+  return { verdict, result, standing, ms: r.ms, ...(usage ? { usage } : {}) };
 }
 
 /** Folds the rounds into one verdict measured from the first baseline. */
@@ -104,11 +105,12 @@ export function combine(first: Plan, verdicts: Verdict[]): Verdict {
 }
 
 /** The agent's rounds: each aims at what still survives; a bug hunt when nothing survives from the start. */
-async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdicts: Verdict[]; agentMs: number; exit: number }> {
+async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdicts: Verdict[]; agentMs: number; exit: number; usage?: Usage }> {
   let plan = first;
   const verdicts: Verdict[] = [];
   let agentMs = 0;
   let exit = 0;
+  let usage: Usage | undefined;
   for (let round = 1; round <= s.rounds; round++) {
     const missed = plan.langs.reduce((n, l) => n + l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage').length, 0);
     const hunt = round === 1 && missed === 0 && plan.hunt === true;
@@ -121,23 +123,26 @@ async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdic
     const r = await runAgent(s.agent, { root: plan.root, promptPath: plan.promptPath, dir: s.outDir });
     agentMs += r.ms;
     exit = r.code;
+    usage = addUsage(usage, agentUsage(s.agent.kind, r.stdout));
     if (r.code !== 0 || r.timedOut) s.log(`the agent ${r.timedOut ? 'timed out' : `exited with ${r.code}`}; checking whatever it wrote:\n${tailLines(r, 10)}`);
     const v = await verify(plan, { outDir: s.outDir, prune: s.prune, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
     verdicts.push(v);
     if (hunt || v.kept.length === 0 || round === s.rounds) break;
     plan = await nextRound(s, plan, v);
   }
-  return { plan, verdicts, agentMs, exit };
+  return { plan, verdicts, agentMs, exit, ...(usage ? { usage } : {}) };
 }
 
 export async function run(s: RunSettings): Promise<{ report: Report; markdown: string }> {
   const first = await prepare(s);
-  const { plan, verdicts, agentMs: roundsMs, exit } = await rounds(s, first);
+  const { plan, verdicts, agentMs: roundsMs, exit, usage: roundsUsage } = await rounds(s, first);
   let agentMs = roundsMs;
+  let usage = roundsUsage;
   const last = verdicts[verdicts.length - 1];
   const challenge = s.challenge && last ? await challengeRound(s, plan, last) : undefined;
   if (challenge) {
     agentMs += challenge.ms;
+    usage = addUsage(usage, challenge.usage);
     verdicts.push(challenge.verdict);
   }
   const verdict = verdicts.length > 0 ? combine(first, verdicts) : await verify(first, { outDir: s.outDir, prune: false, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
@@ -145,7 +150,7 @@ export async function run(s: RunSettings): Promise<{ report: Report; markdown: s
   const report: Report = {
     plan: { base: first.base, ...(first.head ? { head: first.head } : {}), sha: first.sha, runs: first.runs, skipped: first.skipped },
     verdict,
-    ...(verdicts.length > 0 ? { agent: { kind: s.agent.kind, ms: agentMs, exit } } : {}),
+    ...(verdicts.length > 0 ? { agent: { kind: s.agent.kind, ms: agentMs, exit, ...(usage ? { usage } : {}) } } : {}),
     rounds: Math.max(verdicts.length, 1),
     ...(first.hunt && verdicts.length > 0 ? { hunt: true } : {}),
     ...(challenge ? { challenge: challenge.result } : {}),

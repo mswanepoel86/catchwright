@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentCommand, kickoff, runAgent } from '../src/agents.js';
+import { addUsage, agentCommand, agentUsage, kickoff, runAgent } from '../src/agents.js';
 
 const job = { root: '/repo', promptPath: '/run/prompt.md', dir: '/run' };
 
@@ -30,4 +30,17 @@ test('a custom command gets the brief, root and run directory filled in', async 
   assert.throws(() => agentCommand({ kind: 'command', timeoutMs: 5 }, job), /needs a command/);
   const r = await runAgent({ kind: 'command', command: [process.execPath, '-e', 'process.stdout.write(process.argv[1])', '{prompt}'], timeoutMs: 10_000 }, { ...job, root: process.cwd() });
   assert.equal(r.stdout, '/run/prompt.md');
+});
+
+test("usage comes from Claude Code's JSON result, and adds up across rounds", () => {
+  const out = 'progress\n{"type":"result","total_cost_usd":0.42,"num_turns":12,"usage":{"input_tokens":1200,"output_tokens":3400,"cache_read_input_tokens":50000,"cache_creation_input_tokens":8000}}\n';
+  const u = agentUsage('claude', out);
+  assert.deepEqual(u, { costUsd: 0.42, inputTokens: 1200, outputTokens: 3400, cacheTokens: 58000, turns: 12 });
+  assert.equal(agentUsage('copilot', out), undefined, 'only Claude Code prints usage Catchwright reads');
+  assert.equal(agentUsage('claude', 'no json here'), undefined);
+  assert.equal(agentUsage('claude', '{not json'), undefined);
+  assert.equal(agentUsage('claude', '{"type":"result"}'), undefined, 'nothing to report');
+  assert.deepEqual(addUsage(u, { costUsd: 0.08, turns: 3 }), { costUsd: 0.5, turns: 15 }, 'a figure missing on one side is left out of the total');
+  assert.deepEqual(addUsage(undefined, u), u);
+  assert.deepEqual(addUsage(u, undefined), u);
 });

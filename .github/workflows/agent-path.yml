@@ -1,0 +1,205 @@
+# The agent-path test: the user-path test (user-path.yml) with a real agent in place of the
+# stored tests, to measure what a real run takes: the agent's time, what it keeps and, for
+# Claude Code, what it costs. Each change is set up as a pull request without its authors'
+# tests by scripts/user-path.mjs.
+#
+# This is the one workflow allowed a secret beyond GITHUB_TOKEN (scripts/check-workflows.mjs):
+# ANTHROPIC_API_KEY for Claude Code or COPILOT_GITHUB_TOKEN for Copilot CLI, only in the step
+# that runs the agent and the check before it. It runs only when someone with write access
+# starts it, never on a pull request, so code from a fork never runs with the key.
+#
+# The agent's shell has the key in its environment. Before anything leaves the runner, the run
+# directory is searched for the key, and nothing is published if it is there.
+name: agent-path
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: The agent, and the secret it uses
+        type: choice
+        options: [copilot, claude]
+        default: copilot
+      case:
+        description: Which past change (all five runs five agents)
+        type: choice
+        options: [go-chi, rust-tempfile, ts-unstorage, java-jsoup, python-sqlite-utils, all]
+        default: go-chi
+      model:
+        description: Model for the agent (empty for its default)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# A second start waits for the first, so a spend is never thrown away half done.
+concurrency:
+  group: agent-path
+  cancel-in-progress: false
+
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - id: pick
+        env:
+          CASE: ${{ inputs.case }}
+        run: |
+          all='[{"case":"go-chi","lang":"go"},{"case":"rust-tempfile","lang":"rust"},{"case":"ts-unstorage","lang":"typescript"},{"case":"java-jsoup","lang":"java"},{"case":"python-sqlite-utils","lang":"python"}]'
+          if [ "$CASE" = all ]; then
+            echo "include=$all" >> "$GITHUB_OUTPUT"
+          else
+            echo "include=$(echo "$all" | jq -c --arg c "$CASE" '[.[] | select(.case == $c)]')" >> "$GITHUB_OUTPUT"
+          fi
+
+  run:
+    needs: cases
+    runs-on: ubuntu-24.04
+    # Up to 30 minutes of agent on top of the user-path test's checks (Python takes about 28).
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.cases.outputs.include) }}
+    name: ${{ matrix.case }} (${{ inputs.agent }})
+    steps:
+      - name: Check the key is set
+        env:
+          HAS_KEY: ${{ (inputs.agent == 'claude' && secrets.ANTHROPIC_API_KEY != '') || (inputs.agent == 'copilot' && secrets.COPILOT_GITHUB_TOKEN != '') }}
+          AGENT: ${{ inputs.agent }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::No secret for $AGENT. Add ANTHROPIC_API_KEY (claude) or COPILOT_GITHUB_TOKEN (copilot) under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # The project's toolchain and mutation tool, as in user-path.yml.
+      - if: matrix.lang == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.7'
+          cache: false
+      - if: matrix.lang == 'go'
+        run: |
+          GOTOOLCHAIN=go1.27.5 go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - if: matrix.lang == 'rust'
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup default 1.97.0
+      - if: matrix.lang == 'rust'
+        id: mutants-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-27.1.0-rust-1.97.0
+      - if: matrix.lang == 'rust' && steps.mutants-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-mutants@27.1.0
+      - if: matrix.lang == 'rust'
+        run: echo "RUST_TEST_THREADS=1" >> "$GITHUB_ENV"
+      - if: matrix.lang == 'typescript'
+        run: corepack enable
+      - if: matrix.lang == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.lang == 'python'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Make the pull request
+        env:
+          CASE: ${{ matrix.case }}
+          AGENT: ${{ inputs.agent }}
+        run: |
+          echo "PROJECT=$RUNNER_TEMP/project" >> "$GITHUB_ENV"
+          node scripts/user-path.mjs make --case "$CASE" --dir "$RUNNER_TEMP/project" --agent "$AGENT"
+
+      - name: Install Catchwright
+        env:
+          CATCHWRIGHT_REF: ${{ github.sha }}
+        run: |
+          git init "$RUNNER_TEMP/catchwright"
+          cd "$RUNNER_TEMP/catchwright"
+          git remote add origin https://github.com/mswanepoel86/catchwright
+          git fetch --depth 1 origin "$CATCHWRIGHT_REF"
+          git checkout --detach FETCH_HEAD
+          npm ci
+          npm run build
+          npm link
+
+      - name: Install the agent
+        env:
+          AGENT: ${{ inputs.agent }}
+        run: |
+          if [ "$AGENT" = claude ]; then
+            npm install -g @anthropic-ai/claude-code@2.1.353
+            claude --version
+          else
+            npm install -g @github/copilot@1.0.129
+            copilot --version
+          fi
+
+      - name: Check the tools
+        working-directory: ${{ env.PROJECT }}
+        run: catchwright doctor
+
+      - name: Run Catchwright
+        working-directory: ${{ env.PROJECT }}
+        env:
+          # The key, only in this step, and only the chosen agent's.
+          ANTHROPIC_API_KEY: ${{ inputs.agent == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          COPILOT_GITHUB_TOKEN: ${{ inputs.agent == 'copilot' && secrets.COPILOT_GITHUB_TOKEN || '' }}
+          MODEL: ${{ inputs.model }}
+        run: catchwright run --base origin/main --out .catchwright/run ${MODEL:+--model "$MODEL"}
+
+      # Nothing from the run leaves the runner if it holds the key.
+      - name: Look for the key in the run directory
+        id: scrub
+        if: always()
+        working-directory: ${{ env.PROJECT }}
+        env:
+          KEY: ${{ inputs.agent == 'claude' && secrets.ANTHROPIC_API_KEY || secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$KEY" ] || [ ! -d .catchwright/run ]; then exit 0; fi
+          if grep -rqF -- "$KEY" .catchwright/run; then
+            echo "::error::The run directory holds the key; nothing from it is published."
+            exit 1
+          fi
+
+      - name: Add the report to the job summary
+        if: always() && steps.scrub.outcome == 'success'
+        working-directory: ${{ env.PROJECT }}
+        run: |
+          if [ -f .catchwright/run/report.md ]; then
+            cat .catchwright/run/report.md >> "$GITHUB_STEP_SUMMARY"
+            cat .catchwright/run/report.md
+          fi
+
+      - name: Upload the run directory
+        if: always() && steps.scrub.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catchwright-agent-${{ inputs.agent }}-${{ matrix.case }}
+          path: ${{ env.PROJECT }}/.catchwright/run
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Check the run
+        env:
+          CASE: ${{ matrix.case }}
+          AGENT: ${{ inputs.agent }}
+        run: node scripts/user-path.mjs check --case "$CASE" --dir "$PROJECT" --agent "$AGENT"
