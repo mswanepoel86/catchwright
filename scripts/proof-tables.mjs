@@ -64,6 +64,17 @@ function benchRows() {
   });
 }
 const bench = benchRows();
+
+/** Catchwright's own past changes, from the same cases.json: the self-test. */
+function selfRows() {
+  return data.self.map((b) => {
+    const c = cases.find((x) => x.name === b.case);
+    if (!c) throw new Error(`proof-tables: no case "${b.case}" in bench/cases.json`);
+    const { before, after } = c.expect;
+    return { ...b, mutants: before.caught + before.missed, existing: before.caught, kept: after.caught, keptOf: after.caught + after.missed };
+  });
+}
+const self = selfRows();
 const benchTotal = { mutants: sum(bench, 'mutants'), existing: sum(bench, 'existing'), kept: sum(bench, 'kept') };
 
 function glance() {
@@ -82,6 +93,7 @@ function glance() {
     '| [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |',
     '| [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |',
     `| [Calls into other code](#calls-into-other-code) | ${calls.changes} changes, ${calls.projects} projects | Existing tests missed ${calls.broken - calls.existing} of ${calls.broken} broken calls. Tests the agent had already written caught ${calls.withCatchwright}, authors' ${calls.withAuthors}. Off by default. |`,
+    `| [Catchwright on its own code](#catchwright-on-its-own-code) | ${self.length} of Catchwright's own past changes | With the agent's kept tests ${self.map((r) => `${r.kept} of ${r.keptOf}`).join(', ')} planted bugs caught. It found 2 bugs in Catchwright, both fixed. |`,
     `| [The pinned benchmark](#the-pinned-benchmark) | ${bench.length} changes, ${bench.length} languages, every week | Existing tests catch ${benchTotal.existing} of ${benchTotal.mutants} planted bugs, with Catchwright's kept tests ${benchTotal.kept} of ${benchTotal.mutants}. Every count must match. |`,
   ].join('\n');
 }
@@ -265,6 +277,20 @@ function benchTable() {
   ].join('\n');
 }
 
+function selfTable() {
+  const rows = self.map((r) => `| ${r.change} | ${r.existing} of ${r.mutants} | ${r.authors} | ${r.kept} of ${r.keptOf} | ${r.time} |`);
+  return [
+    "| Change | Tests before it | With the author's tests | With the agent's kept tests | Time |",
+    '|---|---|---|---|---|',
+    ...rows,
+    '',
+    "The author's tests are the ones written with the change; on the first change they are already in",
+    "\"tests before it\", because their old version asserts the old wording and fails on the new code.",
+    'A different total after means mutants left out as unsteady or unbuildable. The counts come from',
+    '`bench/cases.json`; times are for one machine.',
+  ].join('\n');
+}
+
 function readme() {
   const f = data.firstStudy;
   return [
@@ -293,6 +319,7 @@ const GENERATORS = {
   'undone-neither': () => String(undone.undos - undone.agent),
   calls: callsTable,
   bench: benchTable,
+  self: selfTable,
   scope: () => `${integAll.n + seik.n} changes in ${projects([...data.integration, large]) + 1} projects`,
   readme,
 };

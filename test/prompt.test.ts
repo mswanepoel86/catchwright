@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AT_LOAD, buildPrompt, INTEGRATION_GUIDE, survivorLines, unbuiltNote } from '../src/prompt.js';
 import type { Mutant } from '../src/types.js';
+import { ownTestCommand } from '../src/plan.js';
 
 const m = (line: number, extra: Partial<Mutant> = {}): Mutant => ({ id: `a.ts:${line}`, file: 'a.ts', line, mutator: 'ConditionalExpression', status: 'survived', ...extra });
 
@@ -65,4 +66,13 @@ test('a bug-hunt brief asks for real bugs and leaves out the mutant list', () =>
   assert.doesNotMatch(p, /## Mutants your tests should catch/);
   const challenge = buildPrompt({ diff: 'd', survivors: [m(1)], caught: 7, guides: ['G'], standards: 'S', notesPath: '/n.json', runs: 10, hunt: true, claims: [{ mutant: 'a.ts:1 X', why: 'y' }] });
   assert.doesNotMatch(challenge, /Look for real bugs/, 'a challenge brief wins over a hunt');
+});
+
+test("the brief gives the project's own test command when .catchwright.json sets one", () => {
+  assert.equal(ownTestCommand(undefined), '');
+  assert.equal(ownTestCommand([]), '');
+  assert.equal(
+    ownTestCommand(['bash', 'scripts/test.sh']),
+    '\n\nThis project sets its own test command, which replaces the run line above. Run test files with:\n  bash scripts/test.sh <test file>...',
+  );
 });

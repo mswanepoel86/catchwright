@@ -31,6 +31,7 @@ every week as [the pinned benchmark](#the-pinned-benchmark), which fails when an
 | [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |
 | [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |
 | [Calls into other code](#calls-into-other-code) | 11 changes, 5 projects | Existing tests missed 6 of 13 broken calls. Tests the agent had already written caught 12, authors' 11. Off by default. |
+| [Catchwright on its own code](#catchwright-on-its-own-code) | 3 of Catchwright's own past changes | With the agent's kept tests 24 of 24, 25 of 25, 66 of 75 planted bugs caught. It found 2 bugs in Catchwright, both fixed. |
 | [The pinned benchmark](#the-pinned-benchmark) | 5 changes, 5 languages, every week | Existing tests catch 46 of 107 planted bugs, with Catchwright's kept tests 101 of 107. Every count must match. |
 
 <!-- /proof:glance -->
@@ -618,7 +619,7 @@ with the projects' dependencies already downloaded. The counts come from `bench/
 It runs every Monday and on demand in GitHub Actions, one job per language, and locally with
 `npm run bench`. It doesn't run on every push: the five jobs take about 20 minutes of runner time together,
 most of it sqlite-utils, whose whole suite runs once per planted bug, and the repository is on GitHub's free plan. [Decision 0012](../decisions/0012-pinned-benchmark/)
-gives the reasons.
+gives the reasons. A sixth job runs the three cases from [Catchwright on its own code](#catchwright-on-its-own-code).
 
 The benchmark found a bug while it was being built. A test class compiled from a test file that
 had since been deleted stayed in jsoup's `target/test-classes`, and Maven ran it, so the existing
@@ -629,6 +630,45 @@ What to keep in mind:
 - Five changes in five projects. A problem that shows only in another project passes.
 - It needs GitHub and each project's package registry to be reachable, and each pinned tool to
   still install.
+
+## Catchwright on its own code
+
+A testing tool should hold up on its own code. The self-test runs Catchwright on three of its own
+past changes, in TypeScript: the wording of a report line, where a new TypeScript test file goes in
+a workspace, and removing Java test classes left by deleted test files. For each, the test files
+written with the change were taken out (except on the first, see below), Catchwright scored the
+tests that existed before, a fresh agent wrote tests from its brief, and `catchwright verify`
+decided what to keep. The kept tests are stored, and the three changes are now cases in the pinned
+benchmark, so every run checks them again.
+
+<!-- proof:self -->
+
+| Change | Tests before it | With the author's tests | With the agent's kept tests | Time |
+|---|---|---|---|---|
+| `3ca3e9d`: word a single suspected-bug test correctly | 14 of 24 | in the tests before it | 24 of 24 | 4 min |
+| `e5e8d75`: keep suggested test paths inside the source's workspace package | 6 of 26 | 22 of 25 | 25 of 25 | 1.5 min |
+| `7f065f5`: remove Java test classes left by deleted test files | 3 of 77 | 72 of 76 | 66 of 75 | 17 min |
+
+The author's tests are the ones written with the change; on the first change they are already in
+"tests before it", because their old version asserts the old wording and fails on the new code.
+A different total after means mutants left out as unsteady or unbuildable. The counts come from
+`bench/cases.json`; times are for one machine.
+
+<!-- /proof:self -->
+
+It couldn't run at all at first. Catchwright's tests use Node's own test runner on code compiled
+to `dist/`, and only vitest and jest were supported, so Catchwright now supports `node --test`
+through StrykerJS's command runner. Running it then found two bugs in Catchwright:
+
+- The agent's brief gave the adapter's run line and ignored the project's own `test` command
+  from `.catchwright.json`. The brief now gives the project's command.
+- When the new tests' catches were checked against the old tests alone, the new test files were
+  moved out of the tree but their compiled copies in `dist/` still ran, so the old tests were
+  credited with every catch and all the agent's tests were dropped. Catchwright now deletes what
+  `tsc` compiled from a test file it takes out of the tree, as it already did for Java classes.
+
+What to keep in mind: three changes, one author, and the agent and Catchwright come from the same
+model family as that author. The agent couldn't see the author's tests, but it knows the style.
 
 ## Limits of the evidence
 

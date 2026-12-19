@@ -25,6 +25,7 @@ the way it does, or before you propose a change to it.
 | [0011](0011-break-calls-into-other-code/) | Calls into other code on the changed lines are broken as more planted bugs. |
 | [0012](0012-pinned-benchmark/) | Five past changes are scored again every week, and every count and mutant must match. |
 | [0013](0013-what-counts-as-a-catch/) | Only a test that ran and failed is a catch; credits are rechecked both ways; files are always put back. |
+| [0014](0014-catchwright-tests-itself/) | Catchwright supports Node's own test runner and is benchmarked on three of its own past changes. |
 
 ## Write a new record
 

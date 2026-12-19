@@ -416,6 +416,444 @@
           ]
         }
       }
+    },
+    {
+      "name": "self-report-wording",
+      "lang": "typescript",
+      "repo": "self",
+      "commit": "3ca3e9d611c4652df98421931eea3a09901779cb",
+      "change": "Report: word a single suspected-bug test correctly",
+      "withhold": [],
+      "config": {
+        "languages": {
+          "typescript": {
+            "suite": [
+              "bash",
+              "{bench}/self-stryker.sh",
+              "--build",
+              "report",
+              "core-run"
+            ],
+            "test": [
+              "bash",
+              "{bench}/self-test.sh"
+            ]
+          }
+        }
+      },
+      "files": {
+        "stryker.config.json": {
+          "buildCommand": "npx tsc -p .",
+          "commandRunner": {
+            "command": "bash {bench}/self-stryker.sh report core-run"
+          }
+        }
+      },
+      "setup": [
+        "npm ci",
+        "npm install --save-dev --save-exact @stryker-mutator/core@10.1.1"
+      ],
+      "kept": [
+        "test/report.catchwright.test.ts"
+      ],
+      "why_no_withhold": "The authors' test change asserts the new wording, so the old version fails on this commit; the authors' tests stay in.",
+      "expect": {
+        "before": {
+          "caught": 14,
+          "missed": 10,
+          "errors": 0,
+          "unsteady": 0,
+          "mutants": [
+            "src/report.ts:131:100:StringLiteral killed",
+            "src/report.ts:131:123:StringLiteral survived",
+            "src/report.ts:131:57:ConditionalExpression:1 survived",
+            "src/report.ts:131:57:ConditionalExpression:2 killed",
+            "src/report.ts:131:57:EqualityOperator killed",
+            "src/report.ts:131:77:StringLiteral survived",
+            "src/report.ts:131:90:ConditionalExpression:1 killed",
+            "src/report.ts:131:90:ConditionalExpression:2 survived",
+            "src/report.ts:131:90:EqualityOperator killed",
+            "src/report.ts:131:9:StringLiteral killed",
+            "src/report.ts:151:208:StringLiteral survived",
+            "src/report.ts:151:32:ArrayDeclaration killed",
+            "src/report.ts:151:33:StringLiteral survived",
+            "src/report.ts:151:375:ArrayDeclaration survived",
+            "src/report.ts:151:37:ConditionalExpression:1 killed",
+            "src/report.ts:151:37:ConditionalExpression:2 survived",
+            "src/report.ts:151:37:EqualityOperator killed",
+            "src/report.ts:151:62:StringLiteral killed",
+            "src/report.ts:151:9:ConditionalExpression:1 killed",
+            "src/report.ts:151:9:ConditionalExpression:2 survived",
+            "src/report.ts:151:9:EqualityOperator:1 killed",
+            "src/report.ts:151:9:EqualityOperator:2 survived",
+            "undo:src/report.ts:131 killed",
+            "undo:src/report.ts:151 killed"
+          ]
+        },
+        "after": {
+          "caught": 24,
+          "missed": 0,
+          "errors": 0,
+          "unsteady": 0,
+          "mutants": [
+            "src/report.ts:131:100:StringLiteral killed",
+            "src/report.ts:131:123:StringLiteral killed",
+            "src/report.ts:131:57:ConditionalExpression:1 killed",
+            "src/report.ts:131:57:ConditionalExpression:2 killed",
+            "src/report.ts:131:57:EqualityOperator killed",
+            "src/report.ts:131:77:StringLiteral killed",
+            "src/report.ts:131:90:ConditionalExpression:1 killed",
+            "src/report.ts:131:90:ConditionalExpression:2 killed",
+            "src/report.ts:131:90:EqualityOperator killed",
+            "src/report.ts:131:9:StringLiteral killed",
+            "src/report.ts:151:208:StringLiteral killed",
+            "src/report.ts:151:32:ArrayDeclaration killed",
+            "src/report.ts:151:33:StringLiteral killed",
+            "src/report.ts:151:375:ArrayDeclaration killed",
+            "src/report.ts:151:37:ConditionalExpression:1 killed",
+            "src/report.ts:151:37:ConditionalExpression:2 killed",
+            "src/report.ts:151:37:EqualityOperator killed",
+            "src/report.ts:151:62:StringLiteral killed",
+            "src/report.ts:151:9:ConditionalExpression:1 killed",
+            "src/report.ts:151:9:ConditionalExpression:2 killed",
+            "src/report.ts:151:9:EqualityOperator:1 killed",
+            "src/report.ts:151:9:EqualityOperator:2 killed",
+            "undo:src/report.ts:131 killed",
+            "undo:src/report.ts:151 killed"
+          ]
+        }
+      }
+    },
+    {
+      "name": "self-ts-test-paths",
+      "lang": "typescript",
+      "repo": "self",
+      "commit": "e5e8d75ae700b6a7632dc02baa715bdf1379ba41",
+      "change": "TS: keep suggested test paths inside the source's workspace package",
+      "withhold": [
+        "test/adapter-typescript.test.ts"
+      ],
+      "config": {
+        "languages": {
+          "typescript": {
+            "suite": [
+              "bash",
+              "{bench}/self-stryker.sh",
+              "--build",
+              "adapter-typescript"
+            ],
+            "test": [
+              "bash",
+              "{bench}/self-test.sh"
+            ]
+          }
+        }
+      },
+      "files": {
+        "stryker.config.json": {
+          "buildCommand": "npx tsc -p .",
+          "commandRunner": {
+            "command": "bash {bench}/self-stryker.sh adapter-typescript"
+          }
+        }
+      },
+      "setup": [
+        "npm ci",
+        "npm install --save-dev --save-exact @stryker-mutator/core@10.1.1"
+      ],
+      "kept": [
+        "test/adapters/typescript.test.ts"
+      ],
+      "expect": {
+        "before": {
+          "caught": 6,
+          "missed": 20,
+          "errors": 0,
+          "unsteady": 0,
+          "mutants": [
+            "src/adapters/typescript.ts:415:96:BlockStatement survived",
+            "src/adapters/typescript.ts:416:17:MethodExpression survived",
+            "src/adapters/typescript.ts:416:40:StringLiteral survived",
+            "src/adapters/typescript.ts:416:52:ArrowFunction survived",
+            "src/adapters/typescript.ts:416:59:ConditionalExpression:1 survived",
+            "src/adapters/typescript.ts:416:59:ConditionalExpression:2 survived",
+            "src/adapters/typescript.ts:416:59:EqualityOperator survived",
+            "src/adapters/typescript.ts:416:65:StringLiteral survived",
+            "src/adapters/typescript.ts:417:30:ConditionalExpression survived",
+            "src/adapters/typescript.ts:417:30:EqualityOperator:1 timeout",
+            "src/adapters/typescript.ts:417:30:EqualityOperator:2 killed",
+            "src/adapters/typescript.ts:417:37:UpdateOperator timeout",
+            "src/adapters/typescript.ts:417:42:BlockStatement survived",
+            "src/adapters/typescript.ts:418:17:MethodExpression survived",
+            "src/adapters/typescript.ts:418:40:StringLiteral survived",
+            "src/adapters/typescript.ts:419:16:StringLiteral survived",
+            "src/adapters/typescript.ts:419:9:ConditionalExpression:1 survived",
+            "src/adapters/typescript.ts:419:9:ConditionalExpression:2 killed",
+            "src/adapters/typescript.ts:431:17:ConditionalExpression:1 killed",
+            "src/adapters/typescript.ts:431:17:ConditionalExpression:2 survived",
+            "src/adapters/typescript.ts:431:17:EqualityOperator killed",
+            "src/adapters/typescript.ts:431:43:MethodExpression survived",
+            "src/adapters/typescript.ts:431:54:ArrowFunction survived",
+            "src/adapters/typescript.ts:431:61:MethodExpression survived",
+            "src/adapters/typescript.ts:431:74:StringLiteral survived",
+            "undo:src/adapters/typescript.ts:414 survived"
+          ]
+        },
+        "after": {
+          "caught": 25,
+          "missed": 0,
+          "errors": 1,
+          "unsteady": 0,
+          "mutants": [
+            "src/adapters/typescript.ts:415:96:BlockStatement killed",
+            "src/adapters/typescript.ts:416:17:MethodExpression killed",
+            "src/adapters/typescript.ts:416:40:StringLiteral killed",
+            "src/adapters/typescript.ts:416:52:ArrowFunction killed",
+            "src/adapters/typescript.ts:416:59:ConditionalExpression:1 killed",
+            "src/adapters/typescript.ts:416:59:ConditionalExpression:2 killed",
+            "src/adapters/typescript.ts:416:59:EqualityOperator killed",
+            "src/adapters/typescript.ts:416:65:StringLiteral killed",
+            "src/adapters/typescript.ts:417:30:ConditionalExpression killed",
+            "src/adapters/typescript.ts:417:30:EqualityOperator:1 timeout",
+            "src/adapters/typescript.ts:417:30:EqualityOperator:2 killed",
+            "src/adapters/typescript.ts:417:37:UpdateOperator timeout",
+            "src/adapters/typescript.ts:417:42:BlockStatement killed",
+            "src/adapters/typescript.ts:418:17:MethodExpression killed",
+            "src/adapters/typescript.ts:418:40:StringLiteral killed",
+            "src/adapters/typescript.ts:419:16:StringLiteral killed",
+            "src/adapters/typescript.ts:419:9:ConditionalExpression:1 killed",
+            "src/adapters/typescript.ts:419:9:ConditionalExpression:2 killed",
+            "src/adapters/typescript.ts:431:17:ConditionalExpression:1 killed",
+            "src/adapters/typescript.ts:431:17:ConditionalExpression:2 killed",
+            "src/adapters/typescript.ts:431:17:EqualityOperator killed",
+            "src/adapters/typescript.ts:431:43:MethodExpression killed",
+            "src/adapters/typescript.ts:431:54:ArrowFunction killed",
+            "src/adapters/typescript.ts:431:61:MethodExpression killed",
+            "src/adapters/typescript.ts:431:74:StringLiteral killed",
+            "undo:src/adapters/typescript.ts:414 error"
+          ]
+        }
+      }
+    },
+    {
+      "name": "self-java-stale-classes",
+      "lang": "typescript",
+      "repo": "self",
+      "commit": "7f065f5e2709882d449de3e743160cf9c2bf2066",
+      "change": "Java: remove test classes left by deleted test files before scoring",
+      "withhold": [
+        "test/adapter-java.test.ts"
+      ],
+      "config": {
+        "languages": {
+          "typescript": {
+            "suite": [
+              "bash",
+              "{bench}/self-stryker.sh",
+              "--build",
+              "adapter-java",
+              "core-run"
+            ],
+            "test": [
+              "bash",
+              "{bench}/self-test.sh"
+            ]
+          }
+        }
+      },
+      "files": {
+        "stryker.config.json": {
+          "buildCommand": "npx tsc -p .",
+          "commandRunner": {
+            "command": "bash {bench}/self-stryker.sh adapter-java core-run"
+          }
+        }
+      },
+      "setup": [
+        "npm ci",
+        "npm install --save-dev --save-exact @stryker-mutator/core@10.1.1"
+      ],
+      "kept": [
+        "test/adapters/java.test.ts",
+        "test/plan.test.ts"
+      ],
+      "expect": {
+        "before": {
+          "caught": 3,
+          "missed": 74,
+          "errors": 2,
+          "unsteady": 0,
+          "mutants": [
+            "src/adapters/java.ts:101:10:MethodExpression:1 survived",
+            "src/adapters/java.ts:101:10:MethodExpression:2 survived",
+            "src/adapters/java.ts:102:13:ArrowFunction survived",
+            "src/adapters/java.ts:102:20:MethodExpression survived",
+            "src/adapters/java.ts:102:31:StringLiteral survived",
+            "src/adapters/java.ts:103:13:ArrowFunction survived",
+            "src/adapters/java.ts:103:20:BooleanLiteral survived",
+            "src/adapters/java.ts:103:34:MethodExpression survived",
+            "src/adapters/java.ts:103:45:UnaryOperator survived",
+            "src/adapters/java.ts:103:46:StringLiteral survived",
+            "src/adapters/java.ts:103:71:Regex:1 survived",
+            "src/adapters/java.ts:103:71:Regex:2 survived",
+            "src/adapters/java.ts:103:80:StringLiteral survived",
+            "src/adapters/java.ts:104:10:ArrowFunction survived",
+            "src/adapters/java.ts:108:67:BlockStatement survived",
+            "src/adapters/java.ts:109:16:ArrayDeclaration survived",
+            "src/adapters/java.ts:109:38:ArrowFunction survived",
+            "src/adapters/java.ts:110:29:ArrowFunction survived",
+            "src/adapters/java.ts:111:35:ObjectLiteral survived",
+            "src/adapters/java.ts:111:44:BooleanLiteral survived",
+            "src/adapters/java.ts:74:44:BlockStatement survived",
+            "src/adapters/java.ts:75:32:ArrayDeclaration survived",
+            "src/adapters/java.ts:75:7:BooleanLiteral survived",
+            "src/adapters/java.ts:75:7:ConditionalExpression:1 survived",
+            "src/adapters/java.ts:75:7:ConditionalExpression:2 survived",
+            "src/adapters/java.ts:76:10:MethodExpression survived",
+            "src/adapters/java.ts:76:113:ArrowFunction survived",
+            "src/adapters/java.ts:76:128:StringLiteral survived",
+            "src/adapters/java.ts:76:139:StringLiteral survived",
+            "src/adapters/java.ts:76:69:ArrowFunction survived",
+            "src/adapters/java.ts:86:71:BlockStatement survived",
+            "src/adapters/java.ts:88:28:StringLiteral survived",
+            "src/adapters/java.ts:88:38:StringLiteral survived",
+            "src/adapters/java.ts:89:32:ArrayDeclaration survived",
+            "src/adapters/java.ts:89:7:BooleanLiteral survived",
+            "src/adapters/java.ts:89:7:ConditionalExpression:1 survived",
+            "src/adapters/java.ts:89:7:ConditionalExpression:2 survived",
+            "src/adapters/java.ts:90:19:MethodExpression survived",
+            "src/adapters/java.ts:90:43:StringLiteral survived",
+            "src/adapters/java.ts:91:13:ArrowFunction survived",
+            "src/adapters/java.ts:91:20:BooleanLiteral survived",
+            "src/adapters/java.ts:91:21:MethodExpression survived",
+            "src/adapters/java.ts:91:34:StringLiteral survived",
+            "src/adapters/java.ts:92:10:ArrowFunction survived",
+            "src/adapters/java.ts:92:30:StringLiteral survived",
+            "src/adapters/java.ts:93:108:StringLiteral survived",
+            "src/adapters/java.ts:93:37:StringLiteral survived",
+            "src/adapters/java.ts:93:47:StringLiteral survived",
+            "src/adapters/java.ts:93:78:ArrowFunction survived",
+            "src/adapters/java.ts:93:98:StringLiteral survived",
+            "src/adapters/java.ts:94:20:ArrowFunction survived",
+            "src/adapters/java.ts:94:27:Regex survived",
+            "src/adapters/java.ts:94:73:ArrayDeclaration survived",
+            "src/adapters/java.ts:94:7:ConditionalExpression:1 survived",
+            "src/adapters/java.ts:94:7:ConditionalExpression:2 survived",
+            "src/adapters/java.ts:94:7:MethodExpression survived",
+            "src/adapters/java.ts:96:19:MethodExpression survived",
+            "src/adapters/java.ts:96:34:ArrowFunction survived",
+            "src/adapters/java.ts:96:41:MethodExpression survived",
+            "src/adapters/java.ts:96:52:StringLiteral survived",
+            "src/adapters/java.ts:96:63:BlockStatement survived",
+            "src/adapters/java.ts:97:18:LogicalOperator survived",
+            "src/adapters/java.ts:97:33:StringLiteral survived",
+            "src/adapters/java.ts:98:17:MethodExpression survived",
+            "src/adapters/java.ts:98:39:StringLiteral survived",
+            "src/adapters/java.ts:98:65:StringLiteral survived",
+            "src/adapters/java.ts:99:64:StringLiteral survived",
+            "src/plan.ts:185:103:BlockStatement survived",
+            "src/plan.ts:186:19:LogicalOperator killed",
+            "src/plan.ts:186:19:OptionalChaining killed",
+            "src/plan.ts:186:50:ArrayDeclaration survived",
+            "src/plan.ts:186:58:StringLiteral timeout",
+            "src/plan.ts:196:27:ArrayDeclaration survived",
+            "undo:src/adapters/java.ts survived",
+            "undo:src/adapters/java.ts:699 survived",
+            "undo:src/adapters/java.ts:73 error",
+            "undo:src/plan.ts survived",
+            "undo:src/plan.ts:184 error",
+            "undo:src/plan.ts:196 survived"
+          ]
+        },
+        "after": {
+          "caught": 66,
+          "missed": 9,
+          "errors": 5,
+          "unsteady": 0,
+          "mutants": [
+            "src/adapters/java.ts:101:10:MethodExpression:1 killed",
+            "src/adapters/java.ts:101:10:MethodExpression:2 killed",
+            "src/adapters/java.ts:102:13:ArrowFunction killed",
+            "src/adapters/java.ts:102:20:MethodExpression killed",
+            "src/adapters/java.ts:102:31:StringLiteral killed",
+            "src/adapters/java.ts:103:13:ArrowFunction killed",
+            "src/adapters/java.ts:103:20:BooleanLiteral killed",
+            "src/adapters/java.ts:103:34:MethodExpression killed",
+            "src/adapters/java.ts:103:45:UnaryOperator killed",
+            "src/adapters/java.ts:103:46:StringLiteral killed",
+            "src/adapters/java.ts:103:71:Regex:1 survived",
+            "src/adapters/java.ts:103:71:Regex:2 killed",
+            "src/adapters/java.ts:103:80:StringLiteral killed",
+            "src/adapters/java.ts:104:10:ArrowFunction killed",
+            "src/adapters/java.ts:108:67:BlockStatement killed",
+            "src/adapters/java.ts:109:16:ArrayDeclaration killed",
+            "src/adapters/java.ts:109:38:ArrowFunction killed",
+            "src/adapters/java.ts:110:29:ArrowFunction killed",
+            "src/adapters/java.ts:111:35:ObjectLiteral killed",
+            "src/adapters/java.ts:111:44:BooleanLiteral killed",
+            "src/adapters/java.ts:74:44:BlockStatement killed",
+            "src/adapters/java.ts:75:32:ArrayDeclaration survived",
+            "src/adapters/java.ts:75:7:BooleanLiteral killed",
+            "src/adapters/java.ts:75:7:ConditionalExpression:1 killed",
+            "src/adapters/java.ts:75:7:ConditionalExpression:2 killed",
+            "src/adapters/java.ts:76:10:MethodExpression killed",
+            "src/adapters/java.ts:76:113:ArrowFunction killed",
+            "src/adapters/java.ts:76:128:StringLiteral killed",
+            "src/adapters/java.ts:76:139:StringLiteral survived",
+            "src/adapters/java.ts:76:69:ArrowFunction killed",
+            "src/adapters/java.ts:86:71:BlockStatement killed",
+            "src/adapters/java.ts:88:28:StringLiteral killed",
+            "src/adapters/java.ts:88:38:StringLiteral killed",
+            "src/adapters/java.ts:89:32:ArrayDeclaration killed",
+            "src/adapters/java.ts:89:7:BooleanLiteral killed",
+            "src/adapters/java.ts:89:7:ConditionalExpression:1 survived",
+            "src/adapters/java.ts:89:7:ConditionalExpression:2 killed",
+            "src/adapters/java.ts:90:19:MethodExpression killed",
+            "src/adapters/java.ts:90:43:StringLiteral killed",
+            "src/adapters/java.ts:91:13:ArrowFunction killed",
+            "src/adapters/java.ts:91:20:BooleanLiteral killed",
+            "src/adapters/java.ts:91:21:MethodExpression killed",
+            "src/adapters/java.ts:91:34:StringLiteral killed",
+            "src/adapters/java.ts:92:10:ArrowFunction killed",
+            "src/adapters/java.ts:92:30:StringLiteral killed",
+            "src/adapters/java.ts:93:108:StringLiteral killed",
+            "src/adapters/java.ts:93:37:StringLiteral killed",
+            "src/adapters/java.ts:93:47:StringLiteral killed",
+            "src/adapters/java.ts:93:78:ArrowFunction killed",
+            "src/adapters/java.ts:93:98:StringLiteral killed",
+            "src/adapters/java.ts:94:20:ArrowFunction killed",
+            "src/adapters/java.ts:94:27:Regex killed",
+            "src/adapters/java.ts:94:73:ArrayDeclaration killed",
+            "src/adapters/java.ts:94:7:ConditionalExpression:1 killed",
+            "src/adapters/java.ts:94:7:ConditionalExpression:2 killed",
+            "src/adapters/java.ts:94:7:MethodExpression survived",
+            "src/adapters/java.ts:96:19:MethodExpression survived",
+            "src/adapters/java.ts:96:34:ArrowFunction killed",
+            "src/adapters/java.ts:96:41:MethodExpression killed",
+            "src/adapters/java.ts:96:52:StringLiteral survived",
+            "src/adapters/java.ts:96:63:BlockStatement killed",
+            "src/adapters/java.ts:97:18:LogicalOperator killed",
+            "src/adapters/java.ts:97:33:StringLiteral survived",
+            "src/adapters/java.ts:98:17:MethodExpression survived",
+            "src/adapters/java.ts:98:39:StringLiteral killed",
+            "src/adapters/java.ts:98:65:StringLiteral killed",
+            "src/adapters/java.ts:99:64:StringLiteral killed",
+            "src/plan.ts:185:103:BlockStatement timeout",
+            "src/plan.ts:186:19:LogicalOperator killed",
+            "src/plan.ts:186:19:OptionalChaining killed",
+            "src/plan.ts:186:50:ArrayDeclaration timeout",
+            "src/plan.ts:186:58:StringLiteral timeout",
+            "src/plan.ts:196:27:ArrayDeclaration timeout",
+            "undo:* error",
+            "undo:src/adapters/java.ts error",
+            "undo:src/adapters/java.ts:699 killed",
+            "undo:src/adapters/java.ts:73 error",
+            "undo:src/plan.ts error",
+            "undo:src/plan.ts:184 error",
+            "undo:src/plan.ts:196 killed"
+          ]
+        }
+      }
     }
   ]
 }

@@ -14,7 +14,7 @@ import { ranges } from '../diff.js';
 import { exec, tailLines } from '../exec.js';
 import { keep, onStop } from '../guard.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, ExecResult, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
-import { has, NAME, onChangedLines, readJson, readText, toolCheck, withOverride } from './util.js';
+import { has, NAME, onChangedLines, readJson, readText, shellJoin, toolCheck, withOverride } from './util.js';
 
 const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const TEST_NAME = /\.(?:test|spec|e2e-spec|test-d|spec-d|cy)\.(?:[cm]?[jt]s|[jt]sx)$/;
@@ -34,7 +34,8 @@ const LEFTOVER = /^(?:\.stryker-tmp|reports|stryker\.log|stryker-setup-\d+\.js|.
 const SKIP_DIRS = new Set(['node_modules', '.git', '.yarn', 'dist', 'build', 'coverage', 'out', '.next', '.turbo', '.cache', '.stryker-tmp']);
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
-export type Runner = 'vitest' | 'jest';
+/** `node` is Node's own test runner (`node --test`). */
+export type Runner = 'vitest' | 'jest' | 'node';
 
 export interface PackageJson {
   scripts?: Record<string, string>;
@@ -86,6 +87,7 @@ export function testRunner(root: string, pkg: PackageJson): Runner | undefined {
   const script = pkg.scripts?.test ?? '';
   if (/\bvitest\b/.test(script)) return 'vitest';
   if (/\bjest\b/.test(script)) return 'jest';
+  if (/\b(?:node|tsx)\b[^&|;]*\s--test\b/.test(script)) return 'node';
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   if ('vitest' in deps || has(root, ...VITEST_CONFIGS)) return 'vitest';
   if ('jest' in deps || pkg.jest !== undefined || has(root, ...JEST_CONFIGS)) return 'jest';
@@ -121,6 +123,9 @@ export function runnerArgs(runner: Runner, files?: string[]): { base: string[]; 
 function testCommand(ctx: AdapterContext, files?: string[]): Cmd {
   const p = readProject(ctx.root);
   if (!p?.runner) return withOverride(ctx, 'test', ['npm', 'test', '--'], files ?? []);
+  // Node's runner: the project's own test script for the suite, `node --test <files>` for files.
+  // A project that compiles its tests first (tsc to dist/) sets `test` and `suite` in .catchwright.json.
+  if (p.runner === 'node') return { ...withOverride(ctx, 'test', files ? ['node', '--test'] : ['npm', 'test'], files ?? []), env: { CI: '1' } };
   const scoped = ctx.overrides.test?.length ? undefined : workspaceCommand(ctx, p, files);
   if (scoped) return scoped;
   const { base, extra } = runnerArgs(p.runner, files);
@@ -182,7 +187,7 @@ function within(dir: string, files: string[]): string[] {
  */
 export function workspaceCommand(ctx: AdapterContext, p: JsProject, files?: string[]): Cmd | undefined {
   const scope = workspaceScope(ctx.root, files ?? ctx.changed);
-  if (!scope || scope.length === 0) return undefined;
+  if (!scope || scope.length === 0 || scope.some((s) => s.runner === 'node')) return undefined;
   const env = (vm: boolean): Record<string, string> => (vm ? { CI: '1', NODE_OPTIONS: '--experimental-vm-modules' } : { CI: '1' });
   if (files) {
     if (scope.length !== 1) return undefined;
@@ -205,6 +210,8 @@ export function workspaceCommand(ctx: AdapterContext, p: JsProject, files?: stri
 
 export interface StrykerPlan {
   runner: Runner;
+  /** For Node's runner: the shell command Stryker's command runner runs for every mutant. */
+  command?: string;
   /** `file:start-end` ranges, Stryker's own way of limiting mutation to lines. */
   mutate: string[];
   files: string[];
@@ -239,7 +246,9 @@ export function strykerPlugins(runner: string, checkers: unknown): string[] {
 
 /** The project's own Stryker options, with ours on top for scope, output and in-place mode. */
 export function strykerConfig(base: Record<string, unknown>, plan: StrykerPlan): Record<string, unknown> {
-  const runner = typeof base.testRunner === 'string' ? base.testRunner : plan.runner;
+  const runner = typeof base.testRunner === 'string' ? base.testRunner : plan.runner === 'node' ? 'command' : plan.runner;
+  // Stryker's command runner can't tell which test covers a mutant, so every mutant runs the whole command.
+  const command = runner === 'command' ? { coverageAnalysis: 'off', commandRunner: { command: plan.command ?? 'npm test', ...(base.commandRunner as object | undefined) } } : {};
   const nodeArgs = plan.vmModules && base.testRunnerNodeArgs === undefined ? { testRunnerNodeArgs: ['--experimental-vm-modules'] } : {};
   return {
     ...base,
@@ -247,6 +256,7 @@ export function strykerConfig(base: Record<string, unknown>, plan: StrykerPlan):
     testRunner: runner,
     plugins: Array.isArray(base.plugins) ? base.plugins : strykerPlugins(runner, base.checkers),
     coverageAnalysis: base.coverageAnalysis ?? 'perTest',
+    ...command,
     mutate: plan.mutate,
     inPlace: true,
     tempDirName: join(plan.tmp, 'stryker-tmp'),
@@ -388,7 +398,7 @@ async function mutate(ctx: AdapterContext, changed: ChangedLines): Promise<Mutat
   const targets = mutateTargets(changed);
   const project = readProject(ctx.root);
   if (targets.size === 0) return { tool: 'StrykerJS', ms: 0, mutants: [] };
-  if (!project?.runner) throw new Error('StrykerJS: no vitest or jest set up in package.json; Catchwright v0.1 supports those two runners');
+  if (!project?.runner) throw new Error("StrykerJS: no test runner found in package.json; Catchwright supports vitest, jest and Node's own runner (node --test)");
   const scope = ctx.overrides.mutate?.length ? undefined : workspaceScope(ctx.root, [...targets.keys()]);
   const parts: Array<{ dir: string; runner: Runner; vmModules: boolean }> = scope ?? [{ dir: '', runner: project.runner, vmModules: project.vmModules }];
   const mutants: Mutant[] = [];
@@ -413,7 +423,8 @@ async function stryker(ctx: AdapterContext, pm: PackageManager, part: { dir: str
   const tmp = mkdtempSync(join(tmpdir(), 'catchwright-stryker-'));
   const guards = [guardTree(ctx.root, [...targets.keys()]), ...(cwd === ctx.root ? [] : [guardTree(cwd, [])])];
   try {
-    const plan = { runner: part.runner, mutate: mutatePatterns(local), files, tmp, vmModules: part.vmModules };
+    const suite = ctx.overrides.suite?.length ? ctx.overrides.suite : undefined;
+    const plan = { runner: part.runner, mutate: mutatePatterns(local), files, tmp, vmModules: part.vmModules, ...(suite ? { command: shellJoin(suite) } : {}) };
     const from = STRYKER_CONFIGS.some((n) => existsSync(join(cwd, n))) ? cwd : ctx.root;
     const config = strykerConfig(await loadStrykerConfig(from, ctx.log), plan);
     const configPath = join(tmp, 'stryker.config.json');
@@ -463,14 +474,15 @@ function packageCheck(root: string, p: JsProject, name: string, add: string): To
 }
 
 async function tools(ctx: AdapterContext): Promise<ToolCheck[]> {
-  const checks = [await toolCheck('node', 'node', 'Install Node.js 20 or newer from https://nodejs.org')];
+  const checks = [await toolCheck('node', 'node', 'Install Node.js 22 or newer from https://nodejs.org')];
   const p = readProject(ctx.root);
   if (!p) return [...checks, { name: 'package.json', present: false, install: 'Catchwright needs a package.json at the repository root' }];
   if (p.pm === 'pnpm' || p.pm === 'yarn') checks.push(await toolCheck(p.pm, p.pm, `corepack enable (or npm install -g ${p.pm})`));
   if (!p.runner) {
-    const install = 'Catchwright v0.1 supports vitest and jest only; set one up as the test script in package.json';
-    return [...checks, { name: 'vitest or jest', present: false, install }];
+    const install = "Catchwright supports vitest, jest and Node's own runner (node --test); set one up as the test script in package.json";
+    return [...checks, { name: 'a test runner', present: false, install }];
   }
+  if (p.runner === 'node') return [...checks, packageCheck(ctx.root, p, '@stryker-mutator/core', '@stryker-mutator/core')];
   const plugin = `@stryker-mutator/${p.runner}-runner`;
   checks.push(packageCheck(ctx.root, p, p.runner, p.runner));
   checks.push(packageCheck(ctx.root, p, '@stryker-mutator/core', `@stryker-mutator/core ${plugin}`));
@@ -701,6 +713,52 @@ export function sameRuntime(root: string, file: string, before: string, after: s
   }
 }
 
+// ---- compiled test files ----
+
+/** tsconfig.json's outDir and rootDir, when the project compiles to a folder; comments and trailing commas allowed. */
+export function tsOutput(root: string): { outDir: string; rootDir?: string } | undefined {
+  const text = readText(join(root, 'tsconfig.json'));
+  if (!text) return undefined;
+  try {
+    const plain = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1');
+    const o = (JSON.parse(plain) as { compilerOptions?: { outDir?: unknown; rootDir?: unknown } }).compilerOptions;
+    if (typeof o?.outDir !== 'string' || o.outDir === '') return undefined;
+    return { outDir: o.outDir, ...(typeof o.rootDir === 'string' ? { rootDir: o.rootDir } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+const TS_SOURCE = /\.(m|c)?tsx?$/;
+const JS_OF: Record<string, string> = { '.ts': '.js', '.tsx': '.js', '.mts': '.mjs', '.cts': '.cjs' };
+
+/** What tsc made from one TypeScript file: the .js, its map and its declaration, wherever they exist. */
+export function compiledCopies(root: string, file: string): string[] {
+  const out = tsOutput(root);
+  const ext = TS_SOURCE.exec(file)?.[0];
+  if (!out || !ext || file.endsWith('.d.ts')) return [];
+  const rel = relative(out.rootDir ?? '.', file).split(sep).join('/');
+  if (rel.startsWith('..')) return [];
+  // Without rootDir, tsc uses the inputs' common folder, which may be one level down (src/, say).
+  const rels = out.rootDir ? [rel] : [rel, rel.split('/').slice(1).join('/')].filter(Boolean);
+  const js = JS_OF[ext] ?? '.js';
+  return rels
+    .flatMap((r) => {
+      const base = join(root, out.outDir, r.slice(0, -ext.length));
+      return [`${base}${js}`, `${base}${js}.map`, `${base}.d${js.replace('js', 'ts')}`];
+    })
+    .filter((f) => existsSync(f));
+}
+
+/**
+ * Deletes what tsc compiled from test files taken out of the tree. A project that runs its
+ * tests from the compiled folder (node --test 'dist/**\/*.test.js') would otherwise still run a
+ * set-aside test, and its catches would count for the old tests.
+ */
+export function forgetTypescript(root: string, files: string[]): void {
+  for (const f of files) if (isTestFile(f)) for (const c of compiledCopies(root, f)) rmSync(c, { force: true });
+}
+
 export const typescriptAdapter: Adapter = {
   lang: 'typescript',
   mutationTool: 'StrykerJS',
@@ -713,4 +771,5 @@ export const typescriptAdapter: Adapter = {
   tools,
   buildError,
   sameRuntime,
+  forget: forgetTypescript,
 };

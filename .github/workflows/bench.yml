@@ -1,6 +1,7 @@
 # The pinned benchmark (scripts/bench.mjs): five past upstream changes, one per
-# language, scored with the real mutation tools before and after Catchwright's kept
-# tests. Every count must match bench/cases.json.
+# language, and three of Catchwright's own past changes (the self-test), scored with
+# the real mutation tools before and after Catchwright's kept tests. Every count must
+# match bench/cases.json.
 #
 # It runs weekly and on demand, not on every push, to stay inside the free plan's
 # Actions minutes; run `npm run bench` locally before pushing a change to src/.
@@ -36,11 +37,15 @@ jobs:
             lang: java
           - case: python-sqlite-utils
             lang: python
-    name: ${{ matrix.case }}
+          - case: self-report-wording,self-ts-test-paths,self-java-stale-classes
+            lang: self
+    name: ${{ matrix.lang == 'self' && 'self-test' || matrix.case }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The self-test checks out Catchwright's own past commits from this clone.
+          fetch-depth: ${{ matrix.lang == 'self' && 0 || 1 }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22

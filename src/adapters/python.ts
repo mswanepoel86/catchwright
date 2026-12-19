@@ -8,7 +8,7 @@ import { touches } from '../diff.js';
 import { exec, tailLines } from '../exec.js';
 import { keep } from '../guard.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, ExecResult, Mutant, MutantStatus, MutationRun, ToolCheck } from '../types.js';
-import { has, NAME, onChangedLines, readText, withOverride } from './util.js';
+import { has, NAME, onChangedLines, readText, shellJoin, withOverride } from './util.js';
 
 const WIN = process.platform === 'win32';
 const TEST_DIRS = new Set(['tests', 'test']);
@@ -107,10 +107,8 @@ export function cosmicRayArgv(root: string, override?: string[], pathEnv?: strin
   return [found ?? 'cosmic-ray'];
 }
 
-/** Quotes for Python's shlex.split, which is how cosmic-ray splits its test command. */
-export function shlexJoin(argv: string[]): string {
-  return argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'"'"'`)}'`)).join(' ');
-}
+/** Quotes for Python's shlex.split, which is how cosmic-ray splits its test command: the same rules as a POSIX shell. */
+export const shlexJoin = shellJoin;
 
 /** Only `init` reads this; mutants are then run one by one with `mutate-and-test`. */
 export function crConfig(file: string, testCommand: string): string {

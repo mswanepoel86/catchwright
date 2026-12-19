@@ -89,5 +89,10 @@
     { "case": "ts-unstorage", "label": "TypeScript", "change": "unstorage `5ab2f71`: base keys in the server", "time": "1 min" },
     { "case": "java-jsoup", "label": "Java", "change": "jsoup `3c8350e2`: credentials across redirect origins", "time": "2 min" },
     { "case": "python-sqlite-utils", "label": "Python", "change": "sqlite-utils `cfcf5d7`: `analyze_column()` with nulls", "time": "13 min" }
+  ],
+  "self": [
+    { "case": "self-report-wording", "change": "`3ca3e9d`: word a single suspected-bug test correctly", "authors": "in the tests before it", "time": "4 min" },
+    { "case": "self-ts-test-paths", "change": "`e5e8d75`: keep suggested test paths inside the source's workspace package", "authors": "22 of 25", "time": "1.5 min" },
+    { "case": "self-java-stale-classes", "change": "`7f065f5`: remove Java test classes left by deleted test files", "authors": "72 of 76", "time": "17 min" }
   ]
 }

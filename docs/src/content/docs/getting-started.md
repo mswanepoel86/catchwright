@@ -22,7 +22,7 @@ You need:
 
 | Language | Test runner | Mutation tool | Install |
 |---|---|---|---|
-| TypeScript, JavaScript | vitest or jest | StrykerJS | `npm i -D @stryker-mutator/core @stryker-mutator/vitest-runner` (or `jest-runner`) |
+| TypeScript, JavaScript | vitest, jest or `node --test` | StrykerJS | `npm i -D @stryker-mutator/core @stryker-mutator/vitest-runner` (or `jest-runner`; Node's own runner needs only the core) |
 | Python | pytest | cosmic-ray | `pip install cosmic-ray` |
 | Java (Maven) | JUnit 4 or 5 | PIT | Maven fetches it on the first run |
 | Go | go test | Gremlins 0.9 or newer | `go install github.com/go-gremlins/gremlins/cmd/gremlins@latest` |

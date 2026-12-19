@@ -60,3 +60,8 @@ export const NAME = {
     return i < 0 ? '' : path.slice(0, i);
   },
 };
+
+/** One command line for a POSIX shell (or Python's shlex.split), quoting only what needs it. */
+export function shellJoin(argv: string[]): string {
+  return argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'"'"'`)}'`)).join(' ');
+}

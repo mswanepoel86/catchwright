@@ -219,6 +219,12 @@ export function huntable(langs: LangPlan[]): boolean {
   return s.missed === 0 && s.caught > 0;
 }
 
+/** The project's own test command from .catchwright.json, which replaces the run line the adapter's guide gives. */
+export function ownTestCommand(test: string[] | undefined): string {
+  if (!test?.length) return '';
+  return `\n\nThis project sets its own test command, which replaces the run line above. Run test files with:\n  ${test.join(' ')} <test file>...`;
+}
+
 export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath: string, claims?: Equivalent[]): string {
   const survivors = langs.flatMap((l) => l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage'));
   const caught = langs.reduce((n, l) => n + score(l.before.mutants).caught, 0);
@@ -226,7 +232,7 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
   const unbuilt = langs.reduce((n, l) => n + score(l.before.mutants).errors, 0);
   const guides = langs.map((l) => {
     const a = (s.adapters ?? ADAPTERS).find((x) => x.lang === l.lang);
-    return a ? `### ${l.lang}\n${a.testGuide(s.root, l.changed.map(([f]) => f))}` : '';
+    return a ? `### ${l.lang}\n${a.testGuide(s.root, l.changed.map(([f]) => f))}${ownTestCommand(s.overrides[l.lang]?.test)}` : '';
   });
   return buildPrompt({
     issue: s.issue,

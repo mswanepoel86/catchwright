@@ -1,12 +1,14 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   addDevCommand,
   buildError,
+  compiledCopies,
+  forgetTypescript,
   guardTree,
   installed,
   isTestFile,
@@ -27,6 +29,7 @@ import {
   strykerPlugins,
   suggestTestPath,
   testRunner,
+  tsOutput,
   typeCheckGlob,
   typescriptAdapter as adapter,
   usesPnp,
@@ -333,11 +336,11 @@ test('mutate reports a run without a report, and a timeout, and still restores t
   assert.deepEqual(readdirSync(root).sort(), ['package.json', 'src']);
 });
 
-test('mutate does nothing without targets, and refuses a project without vitest or jest', async () => {
+test('mutate does nothing without targets, and refuses a project with no runner it supports', async () => {
   const none = await adapter.mutate(ctxFor(project({})), new Map([['src/a.test.ts', [1]]]));
   assert.deepEqual(none, { tool: 'StrykerJS', ms: 0, mutants: [] });
   const mocha = project({ 'package.json': pkg({ scripts: { test: 'mocha' } }) });
-  await assert.rejects(adapter.mutate(ctxFor(mocha), new Map([['src/a.js', [1]]])), /supports those two runners/);
+  await assert.rejects(adapter.mutate(ctxFor(mocha), new Map([['src/a.js', [1]]])), /supports vitest, jest and Node's own runner/);
 });
 
 test('installed looks in node_modules here and above, or trusts the PnP map', () => {
@@ -363,8 +366,10 @@ test('tools lists Stryker and the runner plugin, with install hints for this pac
   });
 
   const mocha = await adapter.tools(ctxFor(project({ 'package.json': pkg({ scripts: { test: 'mocha' } }), 'yarn.lock': '' })));
-  assert.deepEqual(mocha.map((c) => c.name), ['node', 'yarn', 'vitest or jest']);
-  assert.match(mocha[2]?.install ?? '', /vitest and jest only/);
+  assert.deepEqual(mocha.map((c) => c.name), ['node', 'yarn', 'a test runner']);
+  assert.match(mocha[2]?.install ?? '', /vitest, jest and Node's own runner/);
+  const nodeTest = await adapter.tools(ctxFor(project({ 'package.json': pkg({ scripts: { test: 'node --test' }, devDependencies: { '@stryker-mutator/core': '10' } }) })));
+  assert.deepEqual(nodeTest.map((c) => c.name), ['node', '@stryker-mutator/core'], "Node's runner needs no runner plugin");
   const bare = await adapter.tools(ctxFor(project({})));
   assert.deepEqual(bare.map((c) => [c.name, c.present]), [['node', true], ['package.json', false]]);
 });
@@ -584,4 +589,62 @@ test("buildError: node's own test runner reports a failure with ℹ lines, and t
   assert.equal(buildError(run(1, tap)), false);
   const crashed = ["node:internal/modules/esm/resolve:283", "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/x/src/gone.js'"].join('\n');
   assert.equal(buildError(run(1, crashed)), true, 'a run that died loading its imports is not');
+});
+
+test("Node's own test runner: detected from the test script, run with node --test, mutated through Stryker's command runner", () => {
+  const empty = project({});
+  assert.equal(testRunner(empty, { scripts: { test: 'node --test' } }), 'node');
+  assert.equal(testRunner(empty, { scripts: { test: 'tsc -p . && node --experimental-test-coverage --test "dist/**/*.test.js"' } }), 'node');
+  assert.equal(testRunner(empty, { scripts: { test: 'tsx --test src' } }), 'node');
+  assert.equal(testRunner(empty, { scripts: { test: 'node scripts/run.js && vitest' } }), 'vitest', 'node without --test is not the runner');
+
+  const root = project({ 'package.json': pkg({ scripts: { test: 'node --test' } }) });
+  const ctx = ctxFor(root);
+  assert.deepEqual(adapter.testCommand(ctx).argv, ['npm', 'test']);
+  assert.deepEqual(adapter.testCommand(ctx, ['test/a.test.ts']).argv, ['node', '--test', 'test/a.test.ts']);
+
+  const plan = { runner: 'node' as const, mutate: ['src/a.ts:1-9'], files: ['src/a.ts'], tmp: '/tmp/x', vmModules: false };
+  const c = strykerConfig({}, plan);
+  assert.equal(c.testRunner, 'command');
+  assert.deepEqual(c.plugins, []);
+  assert.equal(c.coverageAnalysis, 'off', 'the command runner cannot say which test covers a mutant');
+  assert.deepEqual(c.commandRunner, { command: 'npm test' });
+  assert.deepEqual(strykerConfig({}, { ...plan, command: "node --test 'dist/**/*.test.js'" }).commandRunner, { command: "node --test 'dist/**/*.test.js'" });
+  const own = strykerConfig({ buildCommand: 'tsc -p .', commandRunner: { command: 'node --test dist' } }, { ...plan, command: 'npm test' });
+  assert.deepEqual(own.commandRunner, { command: 'node --test dist' }, "the project's own Stryker config wins");
+  assert.equal(own.buildCommand, 'tsc -p .');
+});
+
+test('tsOutput reads outDir and rootDir from tsconfig.json, comments and trailing commas allowed', () => {
+  assert.equal(tsOutput(project({})), undefined);
+  assert.equal(tsOutput(project({ 'tsconfig.json': '{ "compilerOptions": { "strict": true } }' })), undefined);
+  assert.equal(tsOutput(project({ 'tsconfig.json': 'not json' })), undefined);
+  const jsonc = '{\n  // build\n  "compilerOptions": { /* out */ "outDir": "dist", "rootDir": ".", },\n}\n';
+  assert.deepEqual(tsOutput(project({ 'tsconfig.json': jsonc })), { outDir: 'dist', rootDir: '.' });
+});
+
+test('forget deletes what tsc compiled from a set-aside test, so a compiled-tests runner no longer runs it', () => {
+  const root = project({
+    'tsconfig.json': '{ "compilerOptions": { "outDir": "dist", "rootDir": "." } }',
+    'dist/test/a.test.js': '',
+    'dist/test/a.test.js.map': '',
+    'dist/test/a.test.d.ts': '',
+    'dist/test/b.test.js': '',
+    'dist/src/a.js': '',
+    'dist/test/c.test.mjs': '',
+  });
+  assert.deepEqual(compiledCopies(root, 'test/a.test.ts').map((f) => f.slice(root.length + 1)).sort(), ['dist/test/a.test.d.ts', 'dist/test/a.test.js', 'dist/test/a.test.js.map']);
+  assert.deepEqual(compiledCopies(root, 'test/c.test.mts').map((f) => f.slice(root.length + 1)), ['dist/test/c.test.mjs']);
+  assert.deepEqual(compiledCopies(root, 'test/a.test.js'), [], 'plain JavaScript is not compiled');
+  assert.deepEqual(compiledCopies(root, '../elsewhere/a.test.ts'), []);
+  forgetTypescript(root, ['test/a.test.ts', 'src/a.ts']);
+  assert.equal(existsSync(join(root, 'dist/test/a.test.js')), false);
+  assert.equal(existsSync(join(root, 'dist/test/a.test.d.ts')), false);
+  assert.equal(existsSync(join(root, 'dist/test/b.test.js')), true, 'other tests stay');
+  assert.equal(existsSync(join(root, 'dist/src/a.js')), true, 'only test files are forgotten');
+  assert.ok(adapter.forget === forgetTypescript, 'the adapter forgets compiled copies');
+
+  const noRootDir = project({ 'tsconfig.json': '{ "compilerOptions": { "outDir": "build" } }', 'build/a.test.js': '' });
+  assert.deepEqual(compiledCopies(noRootDir, 'src/a.test.ts').map((f) => f.slice(noRootDir.length + 1)), ['build/a.test.js'], "tsc's common folder may be src/");
+  assert.deepEqual(compiledCopies(project({}), 'test/a.test.ts'), [], 'no tsconfig, nothing compiled');
 });

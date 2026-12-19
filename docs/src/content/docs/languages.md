@@ -10,7 +10,7 @@ repository.
 
 | Language | Build or package tool | Test runner | Mutation tool |
 |---|---|---|---|
-| [TypeScript and JavaScript](#typescript-and-javascript-strykerjs) | npm, pnpm, Yarn, Bun | vitest, jest | StrykerJS |
+| [TypeScript and JavaScript](#typescript-and-javascript-strykerjs) | npm, pnpm, Yarn, Bun | vitest, jest, Node's own (`node --test`) | StrykerJS |
 | [Python](#python-cosmic-ray) | a virtual environment or `python3` | pytest | cosmic-ray |
 | [Java](#java-pit-maven) | Maven | JUnit 4 and 5 | PIT |
 | [Go](#go-gremlins) | Go modules | go test | Gremlins |
@@ -24,7 +24,22 @@ supported language without them is listed in the report as not checked.
 
 ## TypeScript and JavaScript (StrykerJS)
 
-- Files: `.js .jsx .mjs .cjs .ts .tsx .mts .cts`; runners vitest and jest.
+- Files: `.js .jsx .mjs .cjs .ts .tsx .mts .cts`; runners vitest, jest and
+  Node's own test runner (a `test` script that runs `node --test`, or `tsx --test`).
+- With Node's runner, StrykerJS can't tell which test covers which mutant, so
+  every mutant runs the whole test command; slower than vitest or jest. A project
+  that compiles its tests first (say `tsc` to `dist/`) should tell StrykerJS so in
+  its own `stryker.config.json`, which Catchwright keeps:
+  `"buildCommand": "tsc -p ."` once, then
+  `"commandRunner": { "command": "node --test 'dist/test/**/*.test.js'" }` per
+  mutant. Without that, the per-mutant command is the `suite` setting, or
+  `npm test`. Set `test` and `suite` in `.catchwright.json` the same way (see
+  [Configuration](../configuration/)). Workspaces that use Node's runner run
+  from the root.
+- When Catchwright takes a test file out of the tree (to run the old tests
+  alone, or to drop a file), it also deletes what `tsc` compiled from it into
+  the `outDir` of `tsconfig.json`, so a command that runs compiled tests from
+  that folder doesn't keep running it.
 - Package managers: npm, pnpm, Yarn 1, Yarn 2 and later (Plug'n'Play and node-modules), and
   Bun. Catchwright reads the `packageManager` field first, then the lock file.
 - Stryker runs on the changed line ranges plus five lines either side, and

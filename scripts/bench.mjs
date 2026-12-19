@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The pinned benchmark: real past changes, real mutation tools, expected scores.
 //
-// Each case in bench/cases.json is one upstream commit. The benchmark checks it out,
+// Each case in bench/cases.json is one upstream commit, or with "repo": "self" one of
+// Catchwright's own (the self-test: it must catch what it plants in its own code too). The benchmark checks it out,
 // puts the authors' own test changes back as they were before it, runs
 // `catchwright score` with the project's tests as they then stood, copies in the tests
 // Catchwright kept for that change (bench/kept/<name>/), and scores it again. Every
@@ -86,10 +87,11 @@ function checkout(c, dir) {
   if (!existsSync(join(dir, '.git'))) {
     mkdirSync(dir, { recursive: true });
     sh('git', ['init', '--quiet'], { cwd: dir });
-    sh('git', ['remote', 'add', 'origin', c.repo], { cwd: dir });
+    sh('git', ['remote', 'add', 'origin', c.repo === 'self' ? ROOT : c.repo], { cwd: dir });
   }
   const have = spawnSync('git', ['cat-file', '-e', `${c.commit}^{commit}`], { cwd: dir }).status === 0;
-  if (!have) sh('git', ['fetch', '--quiet', '--depth', '2', 'origin', c.commit], { cwd: dir });
+  // This repository's own history comes from the local clone, which needs it whole (fetch-depth: 0 in CI).
+  if (!have) sh('git', ['fetch', '--quiet', ...(c.repo === 'self' ? ['origin'] : ['--depth', '2', 'origin', c.commit])], { cwd: dir });
   sh('git', ['checkout', '--quiet', '--force', '--detach', c.commit], { cwd: dir });
   // Tracked files back to the commit; untracked files (last run's kept tests) removed. Ignored
   // files such as node_modules, target and .venv stay, so a second run skips the slow setup.
@@ -109,6 +111,15 @@ function withhold(c, dir) {
 /** What setup left behind in tracked files; the checkout undoes it, so setup must run again. */
 function trackedChanges(dir) {
   return createHash('sha256').update(sh('git', ['diff', 'HEAD', '--binary'], { cwd: dir })).digest('hex');
+}
+
+/** Files the case needs that its commit lacks, such as a Stryker config; written every run, since the checkout cleans them away. */
+function writeFiles(c, dir) {
+  for (const [f, content] of Object.entries(c.files ?? {})) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    const text = typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`;
+    writeFileSync(join(dir, f), text.replaceAll('{bench}', BENCH));
+  }
 }
 
 /**
@@ -136,7 +147,8 @@ function runCase(c, work) {
   const env = { ...process.env, ...(c.env ?? {}) };
   const started = Date.now();
   checkout(c, dir);
-  if (c.config) writeFileSync(join(dir, '.catchwright.json'), `${JSON.stringify(c.config)}\n`);
+  if (c.config) writeFileSync(join(dir, '.catchwright.json'), `${JSON.stringify(c.config)}\n`.replaceAll('{bench}', BENCH));
+  writeFiles(c, dir);
   setup(c, dir, env);
   withhold(c, dir);
   const before = score(c, dir, env);
