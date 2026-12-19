@@ -59,7 +59,7 @@ jobs:
       - name: Install Catchwright
         env:
           # Update this commit SHA when you upgrade Catchwright.
-          CATCHWRIGHT_REF: 08edcf9ee1d66601f8748703fc8b09d65474b7d9
+          CATCHWRIGHT_REF: 9646c9a8ce3f9c5d2e5798238f0f1fe62db31c4f
         run: |
           git init "$RUNNER_TEMP/catchwright"
           cd "$RUNNER_TEMP/catchwright"
@@ -115,6 +115,17 @@ What each choice is for:
   way to keep a value from GitHub out of a shell script.
 - `.catchwright/run` is inside the repository but under `.catchwright/`, which Catchwright never
   counts as the agent's work.
+
+## Tested on five languages
+
+The [user-path workflow](https://github.com/mswanepoel86/catchwright/blob/main/.github/workflows/user-path.yml)
+runs these steps as written on GitHub Actions, on five past upstream changes, one per language,
+each set up as a pull request without its authors' tests. On 19 December 2026 all five kept the
+expected tests, with the same counts as the [pinned benchmark](../proof/#the-pinned-benchmark). The Catchwright
+steps took about 1 minute for Rust (tempfile), 2 for TypeScript (unstorage), 6 for Go (chi) and
+Java (jsoup), and 28 for Python (sqlite-utils, 62 planted bugs through cosmic-ray), before any
+agent time. Its agent is a command that copies in tests kept earlier, so it doesn't measure a
+model's time or cost.
 
 ## What you get
 
