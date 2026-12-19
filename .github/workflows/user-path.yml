@@ -1,0 +1,155 @@
+# The user-path test: Catchwright run on GitHub Actions the way the Run in CI guide
+# (docs/src/content/docs/run-in-ci.md) tells a user to run it, on five past upstream
+# changes, one per language. Each change is turned into a pull request in a scratch
+# repository (scripts/user-path.mjs): the base has the user's .catchwright.json and
+# mutation tool, the pull request has the change without its authors' tests, and the
+# working tree is the merge, with origin/main as the base.
+#
+# Catchwright is installed the guide's way, from this public repository at a pinned
+# commit, not from this checkout. The agent is a command that copies in the tests kept
+# for each change before (bench/kept/), so the run needs no model key and no secret.
+#
+# On demand only, to stay inside the free plan's Actions minutes.
+name: user-path
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Catchwright commit to install (default the commit this run is on)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: user-path
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    # The guide's own limit.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: go-chi
+            lang: go
+          - case: rust-tempfile
+            lang: rust
+          - case: ts-unstorage
+            lang: typescript
+          - case: java-jsoup
+            lang: java
+          - case: python-sqlite-utils
+            lang: python
+    name: ${{ matrix.case }}
+    steps:
+      # Only for bench/cases.json, the kept tests and scripts/user-path.mjs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # The project's toolchain and mutation tool, as the guide's Other languages table says.
+      - if: matrix.lang == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.7'
+          cache: false
+      # gremlins 0.9.0 needs Go 1.27 to build; chi's tests still run on 1.24.7.
+      - if: matrix.lang == 'go'
+        run: |
+          GOTOOLCHAIN=go1.27.5 go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - if: matrix.lang == 'rust'
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup default 1.97.0
+      - if: matrix.lang == 'rust'
+        id: mutants-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-27.1.0-rust-1.97.0
+      - if: matrix.lang == 'rust' && steps.mutants-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-mutants@27.1.0
+      - if: matrix.lang == 'rust'
+        run: echo "RUST_TEST_THREADS=1" >> "$GITHUB_ENV"
+      - if: matrix.lang == 'typescript'
+        run: corepack enable
+      - if: matrix.lang == 'java'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.lang == 'python'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Make the pull request
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          echo "PROJECT=$RUNNER_TEMP/project" >> "$GITHUB_ENV"
+          node scripts/user-path.mjs make --case "$CASE" --dir "$RUNNER_TEMP/project"
+
+      # From here on, the guide's steps as written, run in the project.
+      - name: Install Catchwright
+        env:
+          CATCHWRIGHT_REF: ${{ inputs.ref || github.sha }}
+        run: |
+          git init "$RUNNER_TEMP/catchwright"
+          cd "$RUNNER_TEMP/catchwright"
+          git remote add origin https://github.com/mswanepoel86/catchwright
+          git fetch --depth 1 origin "$CATCHWRIGHT_REF"
+          git checkout --detach FETCH_HEAD
+          npm ci
+          npm run build
+          npm link
+
+      - name: Install the agent
+        # Not used here (the agent is a command), but the guide installs it, so check it installs.
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.353
+          claude --version
+
+      - name: Check the tools
+        working-directory: ${{ env.PROJECT }}
+        run: catchwright doctor
+
+      - name: Run Catchwright
+        working-directory: ${{ env.PROJECT }}
+        env:
+          BASE_REF: main
+        run: catchwright run --base "origin/$BASE_REF" --out .catchwright/run
+
+      - name: Add the report to the job summary
+        if: always()
+        working-directory: ${{ env.PROJECT }}
+        run: |
+          if [ -f .catchwright/run/report.md ]; then
+            cat .catchwright/run/report.md >> "$GITHUB_STEP_SUMMARY"
+            cat .catchwright/run/report.md
+          fi
+
+      - name: Upload the run directory
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catchwright-run-${{ matrix.case }}
+          path: ${{ env.PROJECT }}/.catchwright/run
+          include-hidden-files: true
+
+      # Not a guide step: checks the report says what this change should.
+      - name: Check the report
+        env:
+          CASE: ${{ matrix.case }}
+        run: node scripts/user-path.mjs check --case "$CASE" --dir "$PROJECT"
