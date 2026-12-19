@@ -647,7 +647,7 @@ benchmark, so every run checks them again.
 |---|---|---|---|---|
 | `3ca3e9d`: word a single suspected-bug test correctly | 14 of 24 | in the tests before it | 24 of 24 | 4 min |
 | `e5e8d75`: keep suggested test paths inside the source's workspace package | 6 of 26 | 22 of 25 | 25 of 25 | 1.5 min |
-| `7f065f5`: remove Java test classes left by deleted test files | 3 of 77 | 72 of 76 | 66 of 75 | 17 min |
+| `7f065f5`: remove Java test classes left by deleted test files | 2 of 77 | 72 of 76 | 66 of 75 | 17 min |
 
 The author's tests are the ones written with the change; on the first change they are already in
 "tests before it", because their old version asserts the old wording and fails on the new code.
@@ -666,6 +666,11 @@ through StrykerJS's command runner. Running it then found two bugs in Catchwrigh
   moved out of the tree but their compiled copies in `dist/` still ran, so the old tests were
   credited with every catch and all the agent's tests were dropped. Catchwright now deletes what
   `tsc` compiled from a test file it takes out of the tree, as it already did for Java classes.
+
+The benchmark also caught a recording slip. The Java case was first recorded on a busy machine,
+where four planted bugs made the tests time out instead of fail, and one counted as caught only
+because of that. The first run in GitHub Actions differed on exactly those five, and the counts
+are now the ones from that quieter run.
 
 What to keep in mind: three changes, one author, and the agent and Catchwright come from the same
 model family as that author. The agent couldn't see the author's tests, but it knows the style.
