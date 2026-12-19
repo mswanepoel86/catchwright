@@ -20,7 +20,7 @@ their dependencies small, so this was a gap for users too, not only for the self
    `tsx --test`) and runs StrykerJS with its command runner. A project's own `stryker.config.json`
    (for example a `buildCommand` and a `commandRunner`) wins over Catchwright's defaults.
 2. Three of Catchwright's own past changes are cases in the pinned benchmark, with the tests a
-   fresh agent wrote for them and Catchwright kept. They run with the other cases, as one job.
+   fresh agent wrote for them and Catchwright kept. They run with the other cases, in two more jobs.
 3. When Catchwright takes a TypeScript test file out of the tree, it also deletes what `tsc`
    compiled from it into `outDir`.
 4. The agent's brief gives the project's own `test` command when `.catchwright.json` sets one.

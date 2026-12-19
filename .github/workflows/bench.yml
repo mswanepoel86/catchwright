@@ -22,7 +22,8 @@ concurrency:
 jobs:
   bench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The self-test's Java case runs 77 planted bugs twice, each through tsc's output: about 25 minutes.
+    timeout-minutes: ${{ matrix.lang == 'self' && 45 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,9 +38,11 @@ jobs:
             lang: java
           - case: python-sqlite-utils
             lang: python
-          - case: self-report-wording,self-ts-test-paths,self-java-stale-classes
+          - case: self-report-wording,self-ts-test-paths
             lang: self
-    name: ${{ matrix.lang == 'self' && 'self-test' || matrix.case }}
+          - case: self-java-stale-classes
+            lang: self
+    name: ${{ matrix.lang == 'self' && format('self-test {0}', matrix.case) || matrix.case }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

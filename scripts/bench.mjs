@@ -220,6 +220,8 @@ function main() {
     process.stderr.write(`bench: ${c.name} (${c.lang}, ${c.commit.slice(0, 7)})\n`);
     const j = judgeCase(c, work, values.update === true);
     if (j.failed) failed++;
+    // Each result as soon as it is known, so a job cut off by its time limit still shows the cases it finished.
+    process.stderr.write(`${j.lines[0]}\n`);
     lines.push(...j.lines);
   }
   if (values.update) writeFileSync(CASES, `${JSON.stringify(file, null, 2)}\n`);

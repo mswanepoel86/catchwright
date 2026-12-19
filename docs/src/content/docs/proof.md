@@ -619,7 +619,7 @@ with the projects' dependencies already downloaded. The counts come from `bench/
 It runs every Monday and on demand in GitHub Actions, one job per language, and locally with
 `npm run bench`. It doesn't run on every push: the five jobs take about 20 minutes of runner time together,
 most of it sqlite-utils, whose whole suite runs once per planted bug, and the repository is on GitHub's free plan. [Decision 0012](../decisions/0012-pinned-benchmark/)
-gives the reasons. A sixth job runs the three cases from [Catchwright on its own code](#catchwright-on-its-own-code).
+gives the reasons. Two more jobs run the three cases from [Catchwright on its own code](#catchwright-on-its-own-code), about 35 minutes of runner time together.
 
 The benchmark found a bug while it was being built. A test class compiled from a test file that
 had since been deleted stayed in jsoup's `target/test-classes`, and Maven ran it, so the existing
