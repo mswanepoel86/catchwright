@@ -84,6 +84,9 @@ export function kind(expected, got) {
 
 /** A clean checkout of the case's commit and its parent, reused when it is already there. */
 function checkout(c, dir) {
+  if (c.repo === 'self' && sh('git', ['rev-parse', '--is-shallow-repository'], { cwd: ROOT }).trim() === 'true') {
+    throw new Error("this clone is shallow; the self-test needs Catchwright's whole history (git fetch --unshallow, or fetch-depth: 0 in CI)");
+  }
   if (!existsSync(join(dir, '.git'))) {
     mkdirSync(dir, { recursive: true });
     sh('git', ['init', '--quiet'], { cwd: dir });
