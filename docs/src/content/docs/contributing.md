@@ -32,7 +32,8 @@ stand-in tools.
 
 ## Run the benchmark
 
-The pinned benchmark scores five past changes, one per language, with the real mutation tools,
+The pinned benchmark scores eight past changes, one per language plus three of Catchwright's own,
+with the real mutation tools,
 and fails when any count differs from `bench/cases.json`. Run it before you push a change to
 `src/`, because CI runs it only weekly and on demand.
 

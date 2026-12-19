@@ -1,6 +1,7 @@
 # Builds the docs site on every change to it, and to the CLI and config sources its reference
-# pages are checked against. On main, publishes it to GitHub Pages once the
-# repository is public (GitHub Pages can't serve a private repository on a free plan).
+# pages are checked against. On main, publishes it to GitHub Pages only when the repository is
+# public (GitHub Pages can't serve a private repository on a free plan) and the repository
+# variable PUBLISH_DOCS is "true", so making the repository public doesn't publish the site too.
 # Reuse: copy docs/ and this file into another repository and edit docs/site.config.mjs.
 name: docs
 on:
@@ -39,7 +40,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.visibility == 'public'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.visibility == 'public' && vars.PUBLISH_DOCS == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -25,5 +25,7 @@ The contributing page explains the page types and the writing style.
 2. Edit `site.config.mjs`: title, description, owner and repo name.
 3. Replace the pages in `src/content/docs/` and the sidebar in `astro.config.mjs`. Delete
    `scripts/check-reference.mjs` and its step in `package.json`, which read Catchwright's source.
-4. Once the repository is public, set **Settings > Pages > Source** to **GitHub Actions**. The next
-   push to main publishes the site at `https://<owner>.github.io/<repo>/`.
+4. Once the repository is public, set **Settings > Pages > Source** to **GitHub Actions** and add
+   the repository variable `PUBLISH_DOCS` with the value `true` (**Settings > Secrets and
+   variables > Actions > Variables**). The next push to main publishes the site at
+   `https://<owner>.github.io/<repo>/`.
