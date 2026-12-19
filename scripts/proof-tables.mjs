@@ -93,6 +93,7 @@ function glance() {
     '| [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |',
     '| [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |',
     `| [Calls into other code](#calls-into-other-code) | ${calls.changes} changes, ${calls.projects} projects | Existing tests missed ${calls.broken - calls.existing} of ${calls.broken} broken calls. Tests the agent had already written caught ${calls.withCatchwright}, authors' ${calls.withAuthors}. Off by default. |`,
+    "| [Fresh agent rounds](#fresh-agent-rounds-19-december-2026) | 6 of the changes above, rerun from the start | 170 of 183 against 148 for the authors; the earlier agent's tests 168. |",
     `| [Catchwright on its own code](#catchwright-on-its-own-code) | ${self.length} of Catchwright's own past changes | With the agent's kept tests ${self.map((r) => `${r.kept} of ${r.keptOf}`).join(', ')} planted bugs caught. It found 2 bugs in Catchwright, both fixed. |`,
     `| [The pinned benchmark](#the-pinned-benchmark) | ${bench.length} changes, ${bench.length} languages, every week | Existing tests catch ${benchTotal.existing} of ${benchTotal.mutants} planted bugs, with Catchwright's kept tests ${benchTotal.kept} of ${benchTotal.mutants}. Every count must match. |`,
   ].join('\n');

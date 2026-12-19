@@ -31,6 +31,7 @@ every week as [the pinned benchmark](#the-pinned-benchmark), which fails when an
 | [Bug hunt](#a-bug-hunt-when-the-tests-already-catch-everything) | 5 changes upstream later fixed | A failing test for the real bug on 4. |
 | [Steadier scores](#steadier-scores) | 5 changes scored 3 times | One showed noise. Rechecks removed its false result in 4 of 4 runs. |
 | [Calls into other code](#calls-into-other-code) | 11 changes, 5 projects | Existing tests missed 6 of 13 broken calls. Tests the agent had already written caught 12, authors' 11. Off by default. |
+| [Fresh agent rounds](#fresh-agent-rounds-19-december-2026) | 6 of the changes above, rerun from the start | 170 of 183 against 148 for the authors; the earlier agent's tests 168. |
 | [Catchwright on its own code](#catchwright-on-its-own-code) | 3 of Catchwright's own past changes | With the agent's kept tests 24 of 24, 25 of 25, 66 of 75 planted bugs caught. It found 2 bugs in Catchwright, both fixed. |
 | [The pinned benchmark](#the-pinned-benchmark) | 5 changes, 5 languages, every week | Existing tests catch 46 of 107 planted bugs, with Catchwright's kept tests 101 of 107. Every count must match. |
 
@@ -637,6 +638,34 @@ What to keep in mind:
 - Five changes in five projects. A problem that shows only in another project passes.
 - It needs GitHub and each project's package registry to be reachable, and each pinned tool to
   still install.
+
+## Fresh agent rounds, 19 December 2026
+
+The rescored tables above reuse tests written weeks earlier. To check that the agent still writes
+as well with Catchwright as it now stands, six of those changes, one per language and a second
+TypeScript project, were run again from the start: a fresh brief, a fresh agent that couldn't see
+the earlier tests or the authors', and `catchwright verify`. All counts use the current scoring.
+
+| Change | Existing tests | Authors' tests | Earlier agent | Fresh agent |
+|---|---|---|---|---|
+| chi `9f8adb1` (Go) | 0 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| tempfile `56c5934` (Rust) | 2 of 7 | 3 of 7 | 5 of 7 | **6 of 7** |
+| immer `45a52a7` (TypeScript) | 14 of 21 | 18 of 21 | 20 of 21 | 20 of 21 |
+| unstorage `d72c1e5` (TypeScript) | 20 of 61 | 53 of 61 | 54 of 61 | **56 of 60** |
+| jsoup `4e381147` (Java) | 12 of 29 | 24 of 29 | **28 of 29** | 27 of 29 |
+| sqlite-utils `cfcf5d7` (Python) | 30 of 62 | 46 of 62 | 57 of 62 | 57 of 62 |
+
+The fresh agent caught at least as many as the authors on all six, and against the earlier agent
+it was ahead on two, level on three and one behind on one. Every kept file passed 10 of 10 runs
+and the suite. On unstorage one credited catch flipped on its recheck and is left out, and the
+existing tests scored 20 here against 24 when rescored: its suite is sensitive to a busy machine.
+
+A challenge round then ran on the two changes where the agent said a mutant couldn't be caught.
+On tempfile the claim held: the undone change differs only where `usize` is 32 bits. On immer it
+was wrong, and the challenger caught it (21 of 21), but only by counting how often immer reads a
+value through a proxy, a test a reviewer might well not keep.
+
+The six fresh rounds and two challenges used about 1.2 million tokens.
 
 ## Catchwright on its own code
 
