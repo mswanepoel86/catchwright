@@ -23,11 +23,11 @@ export default defineConfig({
         { label: 'Start here', items: ['overview', 'getting-started'] },
         {
           label: 'Guides',
-          items: ['use-any-agent', 'integration-tests', 'run-in-ci', 'add-your-own-standard', 'review-a-run', 'troubleshooting'],
+          items: ['use-any-agent', 'integration-tests', 'run-in-ci', 'add-your-own-standard', 'seikika', 'review-a-run', 'troubleshooting'],
         },
         {
           label: 'Reference',
-          items: ['cli', 'configuration', 'languages', 'run-directory', 'library', 'standard', 'glossary'],
+          items: ['cli', 'configuration', 'languages', 'run-directory', 'library', 'standard', 'evidence/mutation/v1', 'glossary'],
         },
         {
           label: 'Explanation',

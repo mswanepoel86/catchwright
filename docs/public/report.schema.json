@@ -38,7 +38,47 @@
     },
     "rounds": { "type": "integer", "minimum": 1 },
     "challenge": { "$ref": "#/$defs/challenge" },
-    "hunt": { "type": "boolean", "description": "The agent only looked for real bugs, since the existing tests caught everything." }
+    "hunt": { "type": "boolean", "description": "The agent only looked for real bugs, since the existing tests caught everything." },
+    "standards": {
+      "type": "object",
+      "description": "The project's seikika clauses on Catchwright's results, decided.",
+      "required": ["evidence", "facts", "clauses", "invalid"],
+      "properties": {
+        "evidence": { "type": "string", "description": "The evidence id the facts are reported under." },
+        "facts": {
+          "type": "object",
+          "additionalProperties": { "type": ["integer", "boolean"] },
+          "description": "The facts, as https://mswanepoel86.github.io/catchwright/evidence/mutation/v1 defines them."
+        },
+        "clauses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "path", "trial", "decision", "must", "fix", "require"],
+            "properties": {
+              "id": { "type": "string" },
+              "path": { "type": "string" },
+              "trial": { "enum": ["gate", "report", "review"] },
+              "decision": { "enum": ["pass", "fail", "unknown"] },
+              "must": { "type": "string" },
+              "fix": { "type": "string" },
+              "require": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["fact", "test"],
+                  "properties": { "fact": { "type": "string" }, "test": { "type": "string" }, "got": { "type": ["integer", "boolean"] } }
+                }
+              }
+            }
+          }
+        },
+        "invalid": {
+          "type": "array",
+          "items": { "type": "object", "required": ["path", "why"], "properties": { "path": { "type": "string" }, "why": { "type": "string" } } }
+        }
+      }
+    }
   },
   "$defs": {
     "status": {

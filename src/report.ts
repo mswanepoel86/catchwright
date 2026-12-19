@@ -6,6 +6,7 @@ import { isCaught, isMissed, percent, score } from './score.js';
 import type { Dropped, SuspectedBug, Verdict } from './verify.js';
 import type { Mutant } from './types.js';
 import { isBoundary } from './boundary.js';
+import { standardsLines, type StandardsResult } from './seikika.js';
 import { UNDO_MUTATOR } from './undo.js';
 
 const REASONS: Record<string, string> = {
@@ -31,6 +32,8 @@ export interface Report {
   challenge?: ChallengeResult;
   /** The agent ran a bug hunt: nothing survived, so it only looked for real bugs. */
   hunt?: boolean;
+  /** The project's seikika clauses on Catchwright's facts, decided, and the facts themselves. */
+  standards?: StandardsResult;
 }
 
 /** What the challenge round did to the claims that mutants can't be caught. */
@@ -223,6 +226,7 @@ export function toMarkdown(r: Report): string {
   const lostAny = v.langs.flatMap((l) => l.lost);
   if (lostAny.length > 0) out.push('', `Warning: ${lostAny.length} mutant(s) caught before are no longer caught. That points at a flaky existing test.`);
   out.push(...survivors(v));
+  out.push(...standardsLines(r.standards));
   if (r.plan.skipped.length > 0) out.push('', `Not checked (no supported build at the repo root): ${r.plan.skipped.map((f) => `\`${f}\``).join(', ')}.`);
   const agent = r.agent ? `, agent ${r.agent.kind} ${Math.round(r.agent.ms / 1000)} s` : '';
   out.push('', `<sub>Base ${r.plan.base}, head ${r.plan.sha.slice(0, 12)}, ${r.rounds} round(s)${agent}, checks ${Math.round(v.ms / 1000)} s.</sub>`, '');

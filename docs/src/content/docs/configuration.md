@@ -59,6 +59,7 @@ the code is missing here.
 | `timeoutMinutes` | whole number, 1 or more | `30` | The limit for one test run or one mutation tool run. |
 | `agentTimeoutMinutes` | whole number, 1 or more | `30` | The limit for one agent run. |
 | `languages` | object | `{}` | Commands that replace a language's own, by language. See below. |
+| `seikika` | object | `{}` | Where the project's seikika standards are, when not in the usual places: `clauses`, a list of globs of more clause files, and `portal`, the portal folder or manifest. See [Use your seikika standards](../seikika/). |
 
 ## Language commands
 
@@ -101,6 +102,17 @@ A `languages.typescript.suite`, `test` or `mutate` entry always wins over this.
 The agent works to a written standard. Add clauses or replace advisory ones in
 `.catchwright/standards.yaml`. See [Add your own standard](../add-your-own-standard/) and the
 [standard reference](../standard/).
+
+## Your seikika standards
+
+Catchwright finds seikika standards in `.seikika/`, `standards/` and a root `seikika.yaml` on its
+own. Point it elsewhere with `seikika`:
+
+```json
+{
+  "seikika": { "portal": "ops/portal", "clauses": ["policy/tests/*.yaml"] }
+}
+```
 
 ## Invalid values
 

@@ -135,11 +135,16 @@ model's time or cost.
   folder. Download them, review them and commit the ones you agree with. See
   [Review a run](../review-a-run/) and [Report and run files](../run-directory/).
 
-## It doesn't fail the job on missed mutants yet
+## Fail the job on your own rule
 
-Every command exits 0 when it finishes, whatever it kept, so the job passes even when the change
-leaves planted bugs uncaught. It fails only on an error (exit 1, which for `doctor` includes a
-missing tool) or a mistake in the command line (exit 2). A way to fail on a score is planned.
+By default every command exits 0 when it finishes, whatever it kept, so the job passes even when
+the change leaves planted bugs uncaught. It fails on an error (exit 1, which for `doctor` includes
+a missing tool) or a mistake in the command line (exit 2).
+
+To fail the job on a score, write the rule as a seikika clause on Catchwright's results, for
+example "the tests catch at least 80 percent of the planted bugs". The command then exits with 3
+when the clause fails, after the report is written, so the summary and artifact steps still run.
+See [Use your seikika standards](../seikika/#fail-a-run-on-your-own-rule).
 
 ## Other languages
 

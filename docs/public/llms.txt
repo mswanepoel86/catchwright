@@ -28,6 +28,8 @@ Version 0.1 is not on npm yet. The CLI and configuration references are checked 
 - [Integration tests](https://mswanepoel86.github.io/catchwright/integration-tests/): tests that cross a real database, HTTP server, file system or child process.
 - [Run in CI](https://mswanepoel86.github.io/catchwright/run-in-ci/): a GitHub Actions job for pull requests.
 - [Add your own standard](https://mswanepoel86.github.io/catchwright/add-your-own-standard/): your project's own rules for tests in `.catchwright/standards.yaml`.
+- [Use your seikika standards](https://mswanepoel86.github.io/catchwright/seikika/): testing standards kept in seikika go into the brief; a clause on Catchwright's results can fail the run (exit 3).
+- [Evidence: mutation results, v1](https://mswanepoel86.github.io/catchwright/evidence/mutation/v1/): the facts Catchwright reports for OpenClauseSpec clauses.
 - [Review a run](https://mswanepoel86.github.io/catchwright/review-a-run/): what to read in a report before you commit the kept tests.
 - [Troubleshooting](https://mswanepoel86.github.io/catchwright/troubleshooting/): messages, their causes and how to recover.
 

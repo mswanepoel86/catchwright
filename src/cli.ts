@@ -6,13 +6,14 @@ import { parseArgs } from 'node:util';
 import { ADAPTERS, route } from './adapters/index.js';
 import type { AgentKind } from './agents.js';
 import { judge, worthChallenging } from './challenge.js';
-import type { Kind } from './types.js';
+import type { Kind, MutationRun } from './types.js';
 import { loadConfig, type Config } from './config.js';
 import { changedHunks, changedLines, requireTopLevel } from './git.js';
 import { refuseIfStranded, restoreStranded } from './guard.js';
 import { contextFor, mutateSteady, nothingToDo, prepare, readPlan, tidy, type Plan, type Settings } from './plan.js';
 import type { Report } from './report.js';
-import { archiveRound, nextRound, run, writeReport } from './run.js';
+import { archiveRound, nextRound, run, withStandards, writeReport } from './run.js';
+import { checkStandards, EVIDENCE, factsFor, gateFailed, readStandards, renderSeikika, standardsLines, type SeikikaConfig } from './seikika.js';
 import { percent, score } from './score.js';
 import { verify } from './verify.js';
 import { undoable } from './undo.js';
@@ -55,7 +56,8 @@ Options:
   -h, --help        this text
   --version         print the version
 
-Exit codes: 0 done, 1 error (doctor: a tool is missing), 2 bad usage.`;
+Exit codes: 0 done, 1 error (doctor: a tool is missing), 2 bad usage,
+            3 a seikika clause at trial gate failed on this result (run, verify, score).`;
 
 const OPTIONS = {
   base: { type: 'string' },
@@ -136,6 +138,7 @@ export function settings(v: Values, cfg: Config, root: string, log: (m: string) 
     callLimit: cfg.callLimit,
     hunt: v['no-hunt'] ? false : cfg.hunt,
     rechecks: rechecks(v.rechecks, cfg.rechecks),
+    seikika: cfg.seikika,
     outDir: resolve(v.out ?? join(root, '.catchwright', 'runs', stamp())),
     log,
   };
@@ -174,6 +177,14 @@ async function doctor(s: Settings, print: (t: string) => void): Promise<number> 
     for (const t of missing) print(`  - ${t.name}: ${t.install}`);
     if (missing.length > 0) code = 1;
   }
+  const std = readStandards(s.root, s.seikika);
+  const ours = std.clauses.filter((c) => c.clause.evidence === EVIDENCE).length;
+  if (std.clauses.length + std.criteria.length + std.invalid.length > 0) {
+    const brief = renderSeikika(std) === '' ? 'none about testing for the brief' : 'testing ones go into the brief';
+    print(`seikika: ${std.clauses.length} clause(s), ${ours} on Catchwright's results; ${std.criteria.length} rubric question(s); ${brief}`);
+    for (const i of std.invalid) print(`  - not a valid clause: ${i.path} (${i.why})`);
+    for (const u of std.unread) print(`  - included package not read (only local folders are): ${u}`);
+  }
   return code;
 }
 
@@ -188,11 +199,13 @@ export interface ScoreEntry {
   mutants: { id: string; status: string }[];
 }
 
-async function scoreOnly(s: Settings, print: (t: string) => void, json = false, rechecks = false): Promise<void> {
+/** Prints the existing tests' score on the change; true when a seikika clause at trial gate failed on it. */
+async function scoreOnly(s: Settings, print: (t: string) => void, json = false, rechecks = false): Promise<boolean> {
   if (rechecks) throw new UsageError('score has no baseline to recheck against; --rechecks applies to run, prepare and verify');
   await requireTopLevel(s.root);
   const { byAdapter } = route(s.root, await changedLines(s.root, s.base, s.head));
   const out: ScoreEntry[] = [];
+  const runs: MutationRun[] = [];
   if (byAdapter.size === 0 && !json) print('No changed source files in a supported language.');
   const files = [...byAdapter.values()].flatMap((c) => [...c.keys()]);
   const all = s.undo === false || files.length === 0 ? [] : await changedHunks(s.root, s.base, s.head, files);
@@ -200,31 +213,37 @@ async function scoreOnly(s: Settings, print: (t: string) => void, json = false, 
     const hunks = undoable(a, all).filter((h) => changed.has(h.file));
     tidy(a, s.root, [...changed.keys()], s.log);
     const run = await mutateSteady(a, contextFor(s, a.lang, [...changed.keys()]), { changed: [...changed], hunks, ...(s.calls ? { callLimit: s.callLimit } : {}) }, s.undoLimit, s.rechecks);
+    runs.push(run);
     const sc = score(run.mutants);
     out.push({ lang: a.lang, tool: run.tool, caught: sc.caught, missed: sc.missed, errors: sc.errors, unsteady: sc.unsteady, mutants: run.mutants.map((m) => ({ id: m.id, status: m.status })) });
     if (json) continue;
     const shaky = sc.unsteady > 0 ? `; ${sc.unsteady} more gave a different result when run again and are left out` : '';
     print(`${a.lang}: the existing tests catch ${sc.caught} of ${sc.caught + sc.missed} mutants on the changed lines (${percent(sc.ratio)})${shaky}`);
   }
-  if (json) print(JSON.stringify({ langs: out }, null, 2));
+  const standards = checkStandards(readStandards(s.root, s.seikika), factsFor(runs), runs.length > 0);
+  const shown = standards.clauses.length > 0 || standards.invalid.length > 0;
+  if (json) print(JSON.stringify({ langs: out, ...(shown ? { standards } : {}) }, null, 2));
+  else if (shown) print(standardsLines(standards).slice(1).join('\n'));
+  return gateFailed(standards);
 }
 
 /** The whole loop with the agent from the options and config. */
-async function runAll(v: Values, cfg: Config, s: Settings): Promise<string> {
+async function runAll(v: Values, cfg: Config, s: Settings): Promise<{ markdown: string; failed: boolean }> {
   const model = v.model ?? cfg.model;
   const agent = { kind: agentKind(v.agent, cfg), ...(model ? { model } : {}), ...(cfg.command ? { command: cfg.command } : {}), timeoutMs: cfg.agentTimeoutMinutes * 60_000 };
-  const { markdown } = await run({ ...s, agent, rounds: count(v.rounds, cfg.rounds, 'rounds'), prune: v.prune ?? cfg.prune, challenge: v['no-challenge'] ? false : cfg.challenge });
-  return markdown;
+  const { markdown, report } = await run({ ...s, agent, rounds: count(v.rounds, cfg.rounds, 'rounds'), prune: v.prune ?? cfg.prune, challenge: v['no-challenge'] ? false : cfg.challenge });
+  return { markdown, failed: gateFailed(report.standards) };
 }
 
 /** Checks what the agent wrote; after a challenge brief, also says which claims were wrong. */
-async function verifyRun(outDir: string, prune: boolean, log: (t: string) => void): Promise<string> {
+async function verifyRun(outDir: string, prune: boolean, log: (t: string) => void, seikika: SeikikaConfig): Promise<{ markdown: string; failed: boolean }> {
   const plan = readPlan(outDir);
   const verdict = await verify(plan, { outDir, prune, log });
   const challenge = plan.claims
     ? { ...judge(plan.claims, plan.langs.map((l) => l.before), verdict.langs.map((l) => l.after)), challenger: { claims: verdict.notes.equivalent.length } }
     : undefined;
-  return writeReport(outDir, { plan, verdict, rounds: 1, ...(challenge ? { challenge } : {}), ...(plan.hunt && !plan.claims ? { hunt: true } : {}) });
+  const report = withStandards({ plan, verdict, rounds: 1, ...(challenge ? { challenge } : {}), ...(plan.hunt && !plan.claims ? { hunt: true } : {}) }, plan.root, seikika);
+  return { markdown: writeReport(outDir, report), failed: gateFailed(report.standards) };
 }
 
 /** What prepare tells you: where the brief is, or why no agent is needed. */
@@ -263,6 +282,11 @@ function restore(root: string, print: (t: string) => void): number {
   return 0;
 }
 
+/** 3 when a seikika clause at trial gate failed on the result, else 0. */
+function exitFor(gateFailed: boolean): number {
+  return gateFailed ? 3 : 0;
+}
+
 export async function main(args: string[], print: (t: string) => void = (t) => process.stdout.write(`${t}\n`)): Promise<number> {
   const { values: v, positionals } = parse(args);
   const command = positionals[0];
@@ -283,8 +307,9 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
   const s = settings(v, cfg, root, log);
   switch (command) {
     case 'run': {
-      print(await runAll(v, cfg, s));
-      return 0;
+      const { markdown, failed } = await runAll(v, cfg, s);
+      print(markdown);
+      return exitFor(failed);
     }
     case 'prepare': {
       const plan = await prepare(s);
@@ -293,8 +318,9 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
     }
     case 'verify': {
       if (!v.out) throw new UsageError('verify needs --out, the directory prepare wrote');
-      print(await verifyRun(s.outDir, v.prune ?? cfg.prune, log));
-      return 0;
+      const { markdown, failed } = await verifyRun(s.outDir, v.prune ?? cfg.prune, log, cfg.seikika);
+      print(markdown);
+      return exitFor(failed);
     }
     case 'challenge': {
       if (!v.out) throw new UsageError('challenge needs --out, a run directory that verify has checked');
@@ -302,8 +328,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
       return 0;
     }
     case 'score':
-      await scoreOnly(s, print, v.json === true, v.rechecks !== undefined);
-      return 0;
+      return exitFor(await scoreOnly(s, print, v.json === true, v.rechecks !== undefined));
     case 'doctor':
       return doctor(s, print);
     default:

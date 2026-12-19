@@ -31,6 +31,7 @@ each starting with `catchwright:`. An error prints one `catchwright:` line with 
 | 0 | The command finished. For `run` and `verify` that holds whatever was kept, including nothing. |
 | 1 | An error stopped the command, for example a failing suite or a missing tool. `doctor` also exits with 1 when a language it found is missing a tool. |
 | 2 | The command line was wrong: an unknown command or option, an extra argument after the command, or a bad value. Running `catchwright` with no command prints the usage text and exits with 2. |
+| 3 | `run`, `verify` or `score` finished, and a [seikika clause](../seikika/) on Catchwright's results, at trial `gate`, failed. The report is written first. |
 | 128 + signal | The run was stopped (130 for Ctrl-C, 143 for a kill). Files it had changed in place are back as they were. |
 
 `catchwright --help` and `catchwright -h` print the usage text and exit with 0. `catchwright

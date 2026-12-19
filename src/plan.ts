@@ -9,6 +9,8 @@ import { changedHunks, changedLines, diffText, headSha, requireTopLevel, snapsho
 import { buildPrompt } from './prompt.js';
 import { score, scoreText } from './score.js';
 import { RECHECKS, scope, settle, unsure } from './steady.js';
+import { readStandards, renderSeikika } from './seikika.js';
+import type { SeikikaConfig } from './seikika.js';
 import { loadStandards, renderStandards } from './standards.js';
 import type { Adapter, AdapterContext, ChangedLines, Cmd, Equivalent, Kind, Lang, Mutant, MutationRun } from './types.js';
 import { callMutants } from './boundary.js';
@@ -46,6 +48,8 @@ export interface Settings {
   rechecks?: number;
   /** The language adapters to use; all of them unless a test passes its own. */
   adapters?: readonly Adapter[];
+  /** Where the project's seikika standards are, when not in the usual places. */
+  seikika?: SeikikaConfig;
 }
 
 export interface LangPlan {
@@ -241,7 +245,7 @@ export function briefFor(s: Settings, langs: LangPlan[], diff: string, notesPath
     caught,
     unbuilt,
     guides,
-    standards: renderStandards(loadStandards(s.root)),
+    standards: [renderStandards(loadStandards(s.root)), renderSeikika(readStandards(s.root, s.seikika))].filter((t) => t !== '').join('\n\n'),
     notesPath,
     runs: s.runs,
     kind: s.kind ?? 'unit',

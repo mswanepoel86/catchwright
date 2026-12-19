@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentKind } from './agents.js';
 import type { Overrides } from './plan.js';
+import type { SeikikaConfig } from './seikika.js';
 import type { Kind, Lang } from './types.js';
 
 export interface Config {
@@ -31,6 +32,8 @@ export interface Config {
   timeoutMinutes: number;
   agentTimeoutMinutes: number;
   languages: Overrides;
+  /** Where the project's seikika standards are, when not in the usual places. */
+  seikika: SeikikaConfig;
 }
 
 export const DEFAULTS: Config = {
@@ -50,6 +53,7 @@ export const DEFAULTS: Config = {
   timeoutMinutes: 30,
   agentTimeoutMinutes: 30,
   languages: {},
+  seikika: {},
 };
 
 const LANGS: Lang[] = ['typescript', 'python', 'java', 'go', 'rust'];
@@ -96,6 +100,20 @@ function flag(v: unknown, name: 'challenge' | 'undo' | 'calls' | 'hunt'): boolea
   return v;
 }
 
+function seikika(v: unknown): SeikikaConfig {
+  if (v === undefined) return {};
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('.catchwright.json: seikika must be an object');
+  const o = v as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (k !== 'clauses' && k !== 'portal') throw new Error(`.catchwright.json: unknown seikika setting "${k}" (use clauses, portal)`);
+  const clauses = o['clauses'];
+  if (clauses !== undefined && (!Array.isArray(clauses) || !clauses.every((g) => typeof g === 'string' && g !== ''))) {
+    throw new Error('.catchwright.json: seikika.clauses must be a list of globs');
+  }
+  const portal = o['portal'];
+  if (portal !== undefined && (typeof portal !== 'string' || portal === '')) throw new Error('.catchwright.json: seikika.portal must be a path');
+  return { ...(clauses ? { clauses: clauses as string[] } : {}), ...(portal ? { portal: portal } : {}) };
+}
+
 export function parseConfig(text: string): Config {
   const o = JSON.parse(text) as Record<string, unknown>;
   const agent = o['agent'] ?? DEFAULTS.agent;
@@ -122,6 +140,7 @@ export function parseConfig(text: string): Config {
     timeoutMinutes: positive(o['timeoutMinutes'], 'timeoutMinutes', DEFAULTS.timeoutMinutes),
     agentTimeoutMinutes: positive(o['agentTimeoutMinutes'], 'agentTimeoutMinutes', DEFAULTS.agentTimeoutMinutes),
     languages: languages(o['languages']),
+    seikika: seikika(o['seikika']),
   };
 }
 

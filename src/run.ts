@@ -9,6 +9,7 @@ import { tailLines } from './exec.js';
 import { diffText, snapshot } from './git.js';
 import { briefFor, nothingToDo, prepare, type Plan, type Settings } from './plan.js';
 import { toMarkdown, type Report } from './report.js';
+import { checkStandards, factsFor, readStandards, type SeikikaConfig } from './seikika.js';
 import { lost, newlyCaught } from './score.js';
 import type { Equivalent } from './types.js';
 import { verify, type Verdict } from './verify.js';
@@ -24,8 +25,19 @@ export interface RunSettings extends Settings {
 /** The version of report.json's format; see docs/public/report.schema.json. */
 export const REPORT_VERSION = 1;
 
+/** Decides the project's seikika clauses on this verdict's facts, and adds the result to the report. */
+export function withStandards(report: Report, root: string, cfg: SeikikaConfig = {}): Report {
+  const v = report.verdict;
+  const facts = factsFor(v.langs.map((l) => l.after), v);
+  return { ...report, standards: checkStandards(readStandards(root, cfg), facts, v.langs.length > 0) };
+}
+
 export function writeReport(outDir: string, report: Report): string {
   const md = toMarkdown(report);
+  // Catchwright's facts as an OpenClauseSpec observation, for seikika or any other reader.
+  if (report.standards && report.verdict.langs.length > 0) {
+    writeFileSync(join(outDir, 'facts.json'), `${JSON.stringify({ evidence: report.standards.evidence, subject: report.plan.sha, facts: report.standards.facts }, null, 2)}\n`);
+  }
   writeFileSync(join(outDir, 'report.md'), md);
   writeFileSync(join(outDir, 'report.json'), `${JSON.stringify({ version: REPORT_VERSION, ...report }, null, 2)}\n`);
   return md;
@@ -43,7 +55,7 @@ export async function nextRound(s: Settings, plan: Plan, v: Verdict, claims?: Eq
 
 /** Moves a round's files aside (plan-1.json, notes-1.json, ...) so the next round starts clean and the record stays. */
 export function archiveRound(outDir: string, round: number): void {
-  for (const name of ['plan.json', 'prompt.md', 'notes.json', 'report.md', 'report.json']) {
+  for (const name of ['plan.json', 'prompt.md', 'notes.json', 'report.md', 'report.json', 'facts.json']) {
     const from = join(outDir, name);
     if (existsSync(from)) renameSync(from, join(outDir, name.replace('.', `-${round}.`)));
   }
@@ -138,5 +150,6 @@ export async function run(s: RunSettings): Promise<{ report: Report; markdown: s
     ...(first.hunt && verdicts.length > 0 ? { hunt: true } : {}),
     ...(challenge ? { challenge: challenge.result } : {}),
   };
-  return { report, markdown: writeReport(s.outDir, report) };
+  const judged = withStandards(report, s.root, s.seikika);
+  return { report: judged, markdown: writeReport(s.outDir, judged) };
 }

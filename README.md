@@ -72,6 +72,9 @@ checkout or clone, ideally in a container or CI runner with no secrets in the en
 - When the existing tests already catch every planted bug, the agent hunts for real bugs instead.
 - The planted bugs the new tests are credited with are run once more. Any whose result changes is
   left out of the score.
+- If your project keeps standards in [seikika](https://github.com/seikika/seikika), the ones about
+  tests go into the agent's brief, and a clause on Catchwright's results, such as "catch 80
+  percent of the planted bugs", fails the run when it fails.
 
 ## Evidence
 
@@ -97,6 +100,7 @@ Catchwright itself makes no network calls.
 
 - [Getting started](https://mswanepoel86.github.io/catchwright/getting-started/)
 - [Run in CI](https://mswanepoel86.github.io/catchwright/run-in-ci/)
+- [Use your seikika standards](https://mswanepoel86.github.io/catchwright/seikika/)
 - [CLI reference](https://mswanepoel86.github.io/catchwright/cli/) and
   [configuration](https://mswanepoel86.github.io/catchwright/configuration/)
 - [Languages](https://mswanepoel86.github.io/catchwright/languages/) and

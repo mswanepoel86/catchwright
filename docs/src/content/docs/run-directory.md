@@ -16,6 +16,7 @@ the checks after the agent never count these files as the agent's work.
 | `notes.json` | the agent | The agent's notes. See [notes.json](#notesjson). |
 | `report.md` | `verify` | The report, as printed. |
 | `report.json` | `verify` | The same report as data, with every mutant and its status. |
+| `facts.json` | `verify` | Catchwright's results as [OpenClauseSpec facts](../evidence/mutation/v1/), with the evidence id and the commit. Not written when nothing was scored. |
 | `kept/` | `verify` | Copies of the kept test files, at their paths in the project, each with `.txt` added to its name so no test runner finds the copy. |
 | `dropped/` | `verify` | Copies of the dropped files, named the same way. |
 | `suspected/` | `verify` | Suspected-bug tests that failed, didn't build or couldn't run. They are taken out of your working tree. |
@@ -38,6 +39,7 @@ Sections appear only when they have something to show.
 | Kept | Each kept file and how many runs it passed. |
 | Dropped | Each dropped file and why. A file that fails or breaks the suite comes with its output. |
 | Reverted | Existing files the agent changed, which were put back. |
+| Your standards | Each [seikika clause](../seikika/) on Catchwright's results, with pass, fail or unknown and the facts it read, and any clause file that breaks the format. |
 | Suspected bugs | Where the agent thinks the code is wrong, and what its test showed. A failing test comes with its output. |
 | Challenge | How many "can't be caught" claims a second agent proved wrong, and how many stand. |
 | Mutants the agent judged equivalent | The claims that stand, with the agent's reasons. |
