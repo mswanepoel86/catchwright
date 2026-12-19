@@ -22,8 +22,8 @@ every week as [the pinned benchmark](#the-pinned-benchmark), which fails when an
 |---|---|---|
 | [First study](#first-study-28-merged-pull-requests) | 28 pull requests, 5 languages | Agent's tests caught 398 of 440 planted bugs, authors' 363. At least as good as the authors on all 28. |
 | [Version 0.1 on fresh changes](#version-01-on-fresh-changes) | 8 changes, 5 languages | The agent's kept tests closed the gap on 7. On the 8th it kept nothing, as intended. |
-| [TypeScript on immer](#typescript-on-a-second-project) | 5 changes with something to catch | 40 of 45 against 38 for the authors. |
-| [Integration tests](#integration-tests) | 11 changes, 5 projects | 286 of 333 against 217 for the authors. |
+| [TypeScript on immer](#typescript-on-a-second-project) | 5 changes with something to catch | 49 of 54 against 47 for the authors. |
+| [Integration tests](#integration-tests) | 11 changes, 5 projects | 324 of 382 against 251 for the authors. |
 | [Integration tests on seikika](#integration-tests-on-seikika) | 5 changes to a Rust CLI and connector | 56 of 57 against 53 for the authors. |
 | [Challenging "can't be caught"](#challenging-cant-be-caught) | 7 changes | 16 of 31 claims were wrong. |
 | [The change undone](#the-change-undone) | 16 changes that had "nothing to do" | 37 untested changes found. Agent's tests caught 27, authors' 22. |
@@ -127,22 +127,24 @@ requests went 207 of 242 for the authors against 222 for the agent, with extra
 bugs caught on 3 of them, and the fresh es-toolkit changes above only matched
 the authors. So TypeScript was run again on [immer](https://github.com/immerjs/immer),
 on 7 fixes merged between October and November 2026, each with the authors'
-tests taken out first and then scored again with them put back:
+tests taken out first and then scored again with them put back. The numbers were rescored on
+19 December 2026 with Catchwright as it then stood, as described under
+[Integration tests](#integration-tests):
 
 <!-- proof:immer -->
 
 | Change | Before | Authors' tests | Catchwright |
 |---|---|---|---|
-| Symbol keys in patch paths | 11 of 15 | 13 of 15 | 13 of 15 |
-| Drafts inside a replacement Set | 12 of 18 | 15 of 18 | 17 of 18 |
-| Class-only shallow copy in `new Immer()` | 3 of 8 | 6 of 8 | 6 of 8 |
-| Set snapshots in `current()` | 1 of 2 | 2 of 2 | 2 of 2 |
-| Splice start index | 1 of 2 | 2 of 2 | 2 of 2 |
+| Symbol keys in patch paths | 11 of 16 | 14 of 16 | 14 of 16 |
+| Drafts inside a replacement Set | 14 of 21 | 18 of 21 | 20 of 21 |
+| Class-only shallow copy in `new Immer()` | 3 of 9 | 7 of 9 | 7 of 9 |
+| Set snapshots in `current()` | 2 of 4 | 4 of 4 | 4 of 4 |
+| Splice start index | 2 of 4 | 4 of 4 | 4 of 4 |
 | Patches of a draft written back | 8 of 8 | 8 of 8 | nothing to do |
 | Reads of a revoked Map or Set draft | 5 of 5 | 5 of 5 | nothing to do |
 
-On the five changes with something to catch, the agent's kept tests caught 40
-of 45 mutants against 38 for the authors: at least as many on all five, and 2 more
+On the five changes with something to catch, the agent's kept tests caught 49
+of 54 mutants against 47 for the authors: at least as many on all five, and 2 more
 on one. Each kept file passed 10 of 10 runs and the full suite. Of the 5 left, the
 agent judged all but one to change nothing a caller can observe, and the last is a
 StrykerJS false survivor (below). On the two changes the old tests already
@@ -208,25 +210,30 @@ as many mutants as the authors' on 8 or more, catch more in total, and catch
 extra on at least 2. Every kept file must pass 10 of 10 runs and the suite, and
 must be an integration test.
 
+The numbers below were rescored on 19 December 2026 with Catchwright as it then stood: the same
+stored tests, scored again, no agent. Each changed region undone now counts as one more planted
+bug, and a mutant that stops the tests from loading counts as an error, so most changes have a few
+more mutants than in the first scoring. The first scoring passed the bar too.
+
 <!-- proof:integration -->
 
 | Language | Change | Boundary | Before | Authors | Agent |
 |---|---|---|---|---|---|
-| Python | sqlite-utils `553b23a`, FTS5 rank | SQLite | 2/18 | 3/18 | **17/18** |
-| Python | sqlite-utils `cfcf5d7`, null counts | SQLite | 29/58 | 42/58 | **53/58** |
-| Go | chi `9f8adb1`, ReadFrom status | HTTP server | 0/3 | 3/3 | 3/3 |
-| TypeScript | unstorage `5ab2f71`, server base keys | HTTP server | 8/16 | 15/16 | **16/16** |
-| TypeScript | unstorage `d72c1e5`, atomic writes | files | 18/49 | **45/49** | 44/49 |
-| TypeScript | unstorage `b530a65`, ignore patterns | files | 5/7 | 6/7 | **7/7** |
-| Java | jsoup `3c8350e2`, credentials on redirect | HTTP server | 6/14 | 12/14 | **14/14** |
-| Java | jsoup `4e381147`, redirect method | HTTP server | 12/26 | 22/26 | **26/26** |
-| Rust | tempfile `2632fb9`, relative paths | files | 0/5 | 5/5 | 5/5 |
-| Rust | tempfile `56c5934`, spooled rollover | files | 2/3 | 2/3 | **3/3** |
-| **Total** | | | **82/199** | **155/199** | **188/199** |
+| Python | sqlite-utils `553b23a`, FTS5 rank | SQLite | 2/19 | 3/19 | **18/19** |
+| Python | sqlite-utils `cfcf5d7`, null counts | SQLite | 30/62 | 46/62 | **57/62** |
+| Go | chi `9f8adb1`, ReadFrom status | HTTP server | 0/4 | 4/4 | 4/4 |
+| TypeScript | unstorage `5ab2f71`, server base keys | HTTP server | 8/18 | 17/18 | **18/18** |
+| TypeScript | unstorage `d72c1e5`, atomic writes | files | 24/61 | 53/61 | **54/61** |
+| TypeScript | unstorage `b530a65`, ignore patterns | files | 5/9 | 8/9 | **9/9** |
+| Java | jsoup `3c8350e2`, credentials on redirect | HTTP server | 6/16 | 14/16 | **16/16** |
+| Java | jsoup `4e381147`, redirect method | HTTP server | 12/29 | 24/29 | **28/29** |
+| Rust | tempfile `2632fb9`, relative paths | files | 0/7 | 6/7 | 6/7 |
+| Rust | tempfile `56c5934`, spooled rollover | files | 2/7 | 3/7 | **5/7** |
+| **Total** | | | **89/232** | **178/232** | **215/232** |
 
 "Before" is what the project's other tests already caught. The bar was met: the
-agent matched or beat the authors on 9 of 10, beat them on 7, and caught 188 of
-199 mutants to the authors' 155. Every kept file passed 10 of 10 runs and the
+agent matched or beat the authors on 10 of 10, beat them on 8, and caught 215 of
+232 mutants to the authors' 178. Every kept file passed 10 of 10 runs and the
 suite.
 
 <!-- /proof:integration -->
@@ -234,13 +241,12 @@ suite.
 <!-- proof:integration-large -->
 
 One more, larger change was scored before the round and run after it: jsoup
-`8ca4902f`, size limits on a streamed response body, across 5 files and 134
-mutants. The existing tests caught 38 and the authors' 62; the agent's caught
-98. Its HTTP test file alone catches 99 (the run's one-mutant difference is a
-flaky existing test); it reaches the test server by adding a route to it at
+`8ca4902f`, size limits on a streamed response body, across 5 files and 150
+mutants. The existing tests caught 40 and the authors' 73; the agent's caught
+109. Its HTTP test file reaches the test server by adding a route to it at
 run time, which a reviewer may prefer done another way. Counting it, the agent
-matched or beat the authors on 10 of 11 and caught 286 of 333 mutants to their
-217.
+matched or beat the authors on 11 of 11 and caught 324 of 382 mutants to their
+251.
 
 <!-- /proof:integration-large -->
 
@@ -261,9 +267,9 @@ What to keep in mind:
   agent faked SQLite's version to reach an old-version branch and checked the
   generated SQL text. On the first jsoup change, written under the old brief,
   some mutants were caught by calling a package-private method directly.
-- On `d72c1e5` the one-mutant gap is on code that runs when the module loads.
-  Of the mutants that can be measured, both left three alive, but not the same
-  three.
+- On `d72c1e5` the agent was one behind in the first scoring, on code that
+  runs when the module loads. Rescored, with such load failures counted as
+  errors rather than survivors, it is one ahead.
 - Eight more changes were looked at and left out. On six, the existing tests
   already caught every mutant, so there was nothing to write. On two (chi
   `26b9ddf`, jsoup `9d2241ff`) the authors had edited existing tests, so the
@@ -277,6 +283,7 @@ What to keep in mind:
 
 The same comparison ran later on 5 real changes to
 [seikika](https://github.com/seikika/seikika)'s Rust CLI and connector, with integration tests.
+Rescored on 19 December 2026, every number came out the same.
 
 <!-- proof:seikika -->
 
@@ -317,7 +324,7 @@ tests went through the same checks.
 
 16 of the 31 claims were wrong: the mutant was caught after all. Every kept file
 passed 10 of 10 runs and the suite, and no mutant caught before was lost.
-On jsoup the new tests caught 126 of 134 mutants, against 62 for the authors'.
+On jsoup, in that first scoring, the new tests caught 126 of 134 mutants, against 62 for the authors'.
 The sqlite-utils claim it disproved was a real one: if an application registers
 its own `count()` in SQLite, a null count comes back as `None`, and the mutant
 then raises an error.

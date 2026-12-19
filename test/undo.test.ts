@@ -12,7 +12,7 @@ import { needed, nothingToDo, prepare } from '../src/plan.js';
 import { survivorLines } from '../src/prompt.js';
 import { undoLines } from '../src/report.js';
 import type { ExecResult } from '../src/types.js';
-import { joinHunks, onlyComments, parseHunks, undoable, undoCommand, undone, undoMutant, undoMutants, type Hunk } from '../src/undo.js';
+import { joinHunks, onlyComments, parseHunks, undoable, undoCommand, undone, undoMutant, undoMutants, undoTimeLimit, type Hunk } from '../src/undo.js';
 import { verify } from '../src/verify.js';
 import { fakeAdapter, quiet, repo, write } from './helpers.js';
 
@@ -252,4 +252,11 @@ test('an undo the new tests need just to build counts as caught, but only if it 
   assert.deepEqual(after.map((x) => x.status), ['killed', 'error', 'error']);
   assert.equal(after[0]?.neededToBuild, true);
   assert.deepEqual(needed([m('undo:a.rs:1', 'error')]).map((x) => x.status), ['error']);
+});
+
+test('an undone change may run five times a full suite run, at least a minute, never past the overall limit', () => {
+  assert.equal(undoTimeLimit(1_800_000), 1_800_000, 'no suite time known: the overall limit');
+  assert.equal(undoTimeLimit(1_800_000, 2_000), 60_000);
+  assert.equal(undoTimeLimit(1_800_000, 100_000), 500_000);
+  assert.equal(undoTimeLimit(300_000, 100_000), 300_000);
 });

@@ -218,7 +218,9 @@ since most are real hangs and a rerun would wait out the whole limit again. The
 report says how many of the new catches were timeouts, and how many came from
 the new tests needing the change just to build. The time limit for undone
 changes and calls follows the slower of the two suites, old and new, so a slow
-new test doesn't turn every undo into a timeout.
+new test doesn't turn every undo into a timeout: five times the suite, at least a minute.
+`catchwright score` doesn't time the suite, so it takes the first undone change the tests don't
+notice, which ran the whole suite, as the measure.
 
 The baseline is not rerun on its own, so a mutant the existing tests caught there
 by chance is never shown to the agent. `score` has no baseline at all, so it

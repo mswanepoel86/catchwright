@@ -232,6 +232,11 @@ function groupMutant(set: Hunk[], status: MutantStatus, what: 'file' | 'change')
   };
 }
 
+/** How long one undone change may run: five times a full suite run, at least a minute, never past the overall limit. */
+export function undoTimeLimit(timeoutMs: number, suiteMs?: number): number {
+  return suiteMs === undefined ? timeoutMs : Math.min(timeoutMs, Math.max(60_000, suiteMs * 5));
+}
+
 /**
  * Undoes each hunk in turn, runs the tests, and puts the file back. A hunk the tests
  * don't notice survives. A hunk whose old code no longer builds (it leans on another
@@ -241,14 +246,22 @@ function groupMutant(set: Hunk[], status: MutantStatus, what: 'file' | 'change')
 export async function undoMutants(adapter: Adapter, ctx: AdapterContext, opts: UndoOptions): Promise<Mutant[]> {
   const hunks = undoable(adapter, opts.hunks);
   const base = undoCommand(adapter, ctx);
-  const limit = opts.suiteMs ? Math.min(ctx.timeoutMs, Math.max(60_000, opts.suiteMs * 5)) : ctx.timeoutMs;
-  const cmd: Cmd = { ...base, timeoutMs: limit };
+  const bound = (ms: number): number => undoTimeLimit(ctx.timeoutMs, ms);
+  let cmd: Cmd = { ...base, timeoutMs: opts.suiteMs ? bound(opts.suiteMs) : ctx.timeoutMs };
+  // Without a timed suite (catchwright score), the first undo the tests don't notice ran the
+  // whole suite: bound the rest by it, so one that hangs doesn't wait out the full time limit.
+  let timed = opts.suiteMs !== undefined;
   const out: Mutant[] = [];
   let runs = 0;
   const tried = async (set: Hunk[], make: (st: MutantStatus) => Mutant): Promise<MutantStatus | undefined> => {
     if (runs >= opts.limit) return undefined;
+    const started = Date.now();
     const status = await undoSet(adapter, ctx, cmd, set, true);
     if (status === undefined) return undefined;
+    if (!timed && status === 'survived') {
+      timed = true;
+      cmd = { ...cmd, timeoutMs: bound(Date.now() - started) };
+    }
     runs++;
     const m = make(status);
     ctx.log(`change undone at ${m.file}:${m.line}${set.length > 1 ? ` (${set.length} regions)` : ''}: ${status === 'killed' ? 'caught' : status}`);

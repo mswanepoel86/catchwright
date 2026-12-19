@@ -79,7 +79,7 @@ checkout or clone, ideally in a container or CI runner with no secrets in the en
 
 On 28 real merged pull requests, the agent's kept tests caught 398 of 440 planted bugs against 363
 for the authors' own tests, and did at least as well as the authors on every one. On 11 more
-changes with integration tests (SQLite, HTTP servers, files), they caught 286 of 333 against 217.
+changes with integration tests (SQLite, HTTP servers, files), they caught 324 of 382 against 251.
 On 5 changes to seikika's Rust CLI and connector, they caught 56 of 57 against 53.
 [The proof](https://mswanepoel86.github.io/catchwright/proof/) gives the method, every later
 study and the limits of the evidence.

@@ -11,27 +11,27 @@
     "aheadOn": 10
   },
   "immer": [
-    { "change": "Symbol keys in patch paths", "mutants": 15, "before": 11, "authors": 13, "agent": 13 },
-    { "change": "Drafts inside a replacement Set", "mutants": 18, "before": 12, "authors": 15, "agent": 17 },
-    { "change": "Class-only shallow copy in `new Immer()`", "mutants": 8, "before": 3, "authors": 6, "agent": 6 },
-    { "change": "Set snapshots in `current()`", "mutants": 2, "before": 1, "authors": 2, "agent": 2 },
-    { "change": "Splice start index", "mutants": 2, "before": 1, "authors": 2, "agent": 2 },
+    { "change": "Symbol keys in patch paths", "mutants": 16, "before": 11, "authors": 14, "agent": 14 },
+    { "change": "Drafts inside a replacement Set", "mutants": 21, "before": 14, "authors": 18, "agent": 20 },
+    { "change": "Class-only shallow copy in `new Immer()`", "mutants": 9, "before": 3, "authors": 7, "agent": 7 },
+    { "change": "Set snapshots in `current()`", "mutants": 4, "before": 2, "authors": 4, "agent": 4 },
+    { "change": "Splice start index", "mutants": 4, "before": 2, "authors": 4, "agent": 4 },
     { "change": "Patches of a draft written back", "mutants": 8, "before": 8, "authors": 8, "agent": null },
     { "change": "Reads of a revoked Map or Set draft", "mutants": 5, "before": 5, "authors": 5, "agent": null }
   ],
   "integration": [
-    { "language": "Python", "project": "sqlite-utils", "commit": "553b23a", "what": "FTS5 rank", "boundary": "SQLite", "mutants": 18, "before": 2, "authors": 3, "agent": 17 },
-    { "language": "Python", "project": "sqlite-utils", "commit": "cfcf5d7", "what": "null counts", "boundary": "SQLite", "mutants": 58, "before": 29, "authors": 42, "agent": 53 },
-    { "language": "Go", "project": "chi", "commit": "9f8adb1", "what": "ReadFrom status", "boundary": "HTTP server", "mutants": 3, "before": 0, "authors": 3, "agent": 3 },
-    { "language": "TypeScript", "project": "unstorage", "commit": "5ab2f71", "what": "server base keys", "boundary": "HTTP server", "mutants": 16, "before": 8, "authors": 15, "agent": 16 },
-    { "language": "TypeScript", "project": "unstorage", "commit": "d72c1e5", "what": "atomic writes", "boundary": "files", "mutants": 49, "before": 18, "authors": 45, "agent": 44 },
-    { "language": "TypeScript", "project": "unstorage", "commit": "b530a65", "what": "ignore patterns", "boundary": "files", "mutants": 7, "before": 5, "authors": 6, "agent": 7 },
-    { "language": "Java", "project": "jsoup", "commit": "3c8350e2", "what": "credentials on redirect", "boundary": "HTTP server", "mutants": 14, "before": 6, "authors": 12, "agent": 14 },
-    { "language": "Java", "project": "jsoup", "commit": "4e381147", "what": "redirect method", "boundary": "HTTP server", "mutants": 26, "before": 12, "authors": 22, "agent": 26 },
-    { "language": "Rust", "project": "tempfile", "commit": "2632fb9", "what": "relative paths", "boundary": "files", "mutants": 5, "before": 0, "authors": 5, "agent": 5 },
-    { "language": "Rust", "project": "tempfile", "commit": "56c5934", "what": "spooled rollover", "boundary": "files", "mutants": 3, "before": 2, "authors": 2, "agent": 3 }
+    { "language": "Python", "project": "sqlite-utils", "commit": "553b23a", "what": "FTS5 rank", "boundary": "SQLite", "mutants": 19, "before": 2, "authors": 3, "agent": 18 },
+    { "language": "Python", "project": "sqlite-utils", "commit": "cfcf5d7", "what": "null counts", "boundary": "SQLite", "mutants": 62, "before": 30, "authors": 46, "agent": 57 },
+    { "language": "Go", "project": "chi", "commit": "9f8adb1", "what": "ReadFrom status", "boundary": "HTTP server", "mutants": 4, "before": 0, "authors": 4, "agent": 4 },
+    { "language": "TypeScript", "project": "unstorage", "commit": "5ab2f71", "what": "server base keys", "boundary": "HTTP server", "mutants": 18, "before": 8, "authors": 17, "agent": 18 },
+    { "language": "TypeScript", "project": "unstorage", "commit": "d72c1e5", "what": "atomic writes", "boundary": "files", "mutants": 61, "before": 24, "authors": 53, "agent": 54 },
+    { "language": "TypeScript", "project": "unstorage", "commit": "b530a65", "what": "ignore patterns", "boundary": "files", "mutants": 9, "before": 5, "authors": 8, "agent": 9 },
+    { "language": "Java", "project": "jsoup", "commit": "3c8350e2", "what": "credentials on redirect", "boundary": "HTTP server", "mutants": 16, "before": 6, "authors": 14, "agent": 16 },
+    { "language": "Java", "project": "jsoup", "commit": "4e381147", "what": "redirect method", "boundary": "HTTP server", "mutants": 29, "before": 12, "authors": 24, "agent": 28 },
+    { "language": "Rust", "project": "tempfile", "commit": "2632fb9", "what": "relative paths", "boundary": "files", "mutants": 7, "before": 0, "authors": 6, "agent": 6 },
+    { "language": "Rust", "project": "tempfile", "commit": "56c5934", "what": "spooled rollover", "boundary": "files", "mutants": 7, "before": 2, "authors": 3, "agent": 5 }
   ],
-  "integrationLarge": { "project": "jsoup", "commit": "8ca4902f", "files": 5, "mutants": 134, "before": 38, "authors": 62, "agent": 98, "agentFileAlone": 99 },
+  "integrationLarge": { "project": "jsoup", "commit": "8ca4902f", "files": 5, "mutants": 150, "before": 40, "authors": 73, "agent": 109 },
   "seikika": [
     { "commit": "294ac16f", "mutants": 11, "before": 1, "authors": 10, "agent": 11 },
     { "commit": "81c84c26", "mutants": 8, "before": 0, "authors": 8, "agent": 8 },
