@@ -27,7 +27,7 @@ export function clip(text: string, max: number): string {
 export interface Report {
   plan: Pick<Plan, 'base' | 'head' | 'sha' | 'runs' | 'skipped'>;
   verdict: Verdict;
-  agent?: { kind: string; ms: number; exit: number; usage?: Usage };
+  agent?: { kind: string; ms: number; exit: number; usage?: Usage; error?: string };
   rounds: number;
   /** The challenge round's result, when one ran. */
   challenge?: ChallengeResult;
@@ -210,11 +210,23 @@ export function usageText(u: Usage | undefined): string {
   return parts.length > 0 ? ` (${parts.join(', ')})` : '';
 }
 
+/** A warning when the agent failed: before the headline when it wrote nothing, since nothing else in the report then means anything. */
+export function agentFailedLines(r: Report): string[] {
+  const a = r.agent;
+  if (!a || a.exit === 0) return [];
+  const why = a.error ? ` (${a.error})` : '';
+  const none = r.verdict.kept.length === 0 && r.verdict.dropped.length === 0;
+  return none
+    ? [`**The agent failed before it wrote any test.** ${a.kind} exited with ${a.exit}${why}. Check its key, sign-in and settings. This run measured only the existing tests.`, '']
+    : [`The agent exited with ${a.exit}${why}. What it wrote was still checked.`, ''];
+}
+
 export function toMarkdown(r: Report): string {
   const v = r.verdict;
   const out = [
     '## Catchwright',
     '',
+    ...agentFailedLines(r),
     headline(v, r.hunt === true),
     ...(backed(v).length > 0 ? ['', backed(v).length === 1 ? 'The agent also wrote a test that fails on the current code because of a suspected bug. It is kept out of the suite; see Suspected bugs below.' : `The agent also wrote ${backed(v).length} tests that fail on the current code because of suspected bugs. They are kept out of the suite; see Suspected bugs below.`] : []),
     '',

@@ -31,6 +31,7 @@ as Catchwright prints them after `catchwright:`. Parts in angle brackets vary.
 | `agent "command" needs a command` | Check `command` in `.catchwright.json`. | Add the command as a list of arguments. See [Use any agent](../use-any-agent/#run-your-own-command). |
 | `the agent exited with <code>; checking whatever it wrote` | Read the agent output in the log. A signed-out agent or a used-up quota often shows here. | Sign in again, or wait for the quota. Catchwright still checks the files the agent wrote. |
 | `the agent timed out; checking whatever it wrote` | Look at how long your suite takes. The agent runs tests too. | Raise `agentTimeoutMinutes`. |
+| `the agent failed before it wrote any test`, exit status 1 | The report's first line gives the agent's error. `Authentication failed` from Copilot CLI means its token is missing, expired or lacks the Copilot Requests permission. | Fix the key or sign-in. The report still shows what the existing tests catch. |
 
 ## While checking the tests
 

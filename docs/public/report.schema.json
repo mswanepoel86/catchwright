@@ -38,6 +38,7 @@
         "kind": { "type": "string" },
         "ms": { "type": "number" },
         "exit": { "type": "integer" },
+        "error": { "type": "string", "description": "When the agent failed: the line of its output that says why, or that it timed out." },
         "usage": {
           "type": "object",
           "description": "What the agent's own output says it used, summed over every round. Claude Code reports it; other agents don't.",

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { agentFailed } from '../src/run.js';
 import { CALL_DROPPED } from '../src/boundary.js';
-import { callLines, challengeLines, clip, headline, toMarkdown, undoLines, usageText, type Report } from '../src/report.js';
+import { agentFailedLines, callLines, challengeLines, clip, headline, toMarkdown, undoLines, usageText, type Report } from '../src/report.js';
 import { UNDO_MUTATOR } from '../src/undo.js';
 import type { Mutant } from '../src/types.js';
 import type { Verdict } from '../src/verify.js';
@@ -98,4 +99,16 @@ test("the footer gives the agent's cost and tokens when its output had them", ()
   assert.equal(usageText({ costUsd: 0.4234, inputTokens: 1500, cacheTokens: 58000, outputTokens: 3400 }), ' ($0.42, 60k tokens in, 3k out)');
   const md = toMarkdown({ plan: { base: 'origin/main', sha: 'abcdef1234567890', runs: 10, skipped: [] }, verdict: verdict(), rounds: 1, agent: { kind: 'claude', ms: 61_000, exit: 0, usage: { costUsd: 1.5 } } });
   assert.match(md, /agent claude 61 s \(\$1\.50\)/);
+});
+
+test('a failed agent is said first when it wrote nothing, and noted when it did', () => {
+  const base = { plan: { base: 'origin/main', sha: 'abcdef1234567890', runs: 10, skipped: [] }, rounds: 1 };
+  const none = { ...base, verdict: verdict({ kept: [] }), agent: { kind: 'copilot', ms: 3000, exit: 1, error: 'Error: Authentication failed' } };
+  assert.match(toMarkdown(none), /## Catchwright\n\n\*\*The agent failed before it wrote any test\.\*\* copilot exited with 1 \(Error: Authentication failed\)\. Check its key, sign-in and settings\./);
+  assert.ok(agentFailed(none));
+  const some = { ...base, verdict: verdict(), agent: { kind: 'claude', ms: 3000, exit: 1 } };
+  assert.match(toMarkdown(some), /The agent exited with 1\. What it wrote was still checked\./);
+  assert.ok(!agentFailed(some));
+  assert.deepEqual(agentFailedLines({ ...base, verdict: verdict(), agent: { kind: 'claude', ms: 1, exit: 0 } }), []);
+  assert.ok(!agentFailed({ ...base, verdict: verdict({ kept: [] }) }), 'no agent ran');
 });

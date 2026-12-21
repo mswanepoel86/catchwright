@@ -12,7 +12,7 @@ import { changedHunks, changedLines, requireTopLevel } from './git.js';
 import { refuseIfStranded, restoreStranded } from './guard.js';
 import { contextFor, mutateSteady, nothingToDo, prepare, readPlan, tidy, type Plan, type Settings } from './plan.js';
 import type { Report } from './report.js';
-import { archiveRound, nextRound, run, withStandards, writeReport } from './run.js';
+import { agentFailed, archiveRound, nextRound, run, withStandards, writeReport } from './run.js';
 import { checkStandards, EVIDENCE, factsFor, gateFailed, readStandards, renderSeikika, standardsLines, type SeikikaConfig } from './seikika.js';
 import { percent, score } from './score.js';
 import { verify } from './verify.js';
@@ -56,7 +56,7 @@ Options:
   -h, --help        this text
   --version         print the version
 
-Exit codes: 0 done, 1 error (doctor: a tool is missing), 2 bad usage,
+Exit codes: 0 done, 1 error (doctor: a tool is missing; run: the agent failed and wrote nothing), 2 bad usage,
             3 a seikika clause at trial gate failed on this result (run, verify, score).`;
 
 const OPTIONS = {
@@ -228,11 +228,11 @@ async function scoreOnly(s: Settings, print: (t: string) => void, json = false, 
 }
 
 /** The whole loop with the agent from the options and config. */
-async function runAll(v: Values, cfg: Config, s: Settings): Promise<{ markdown: string; failed: boolean }> {
+async function runAll(v: Values, cfg: Config, s: Settings): Promise<{ markdown: string; failed: boolean; agentFailed: boolean }> {
   const model = v.model ?? cfg.model;
   const agent = { kind: agentKind(v.agent, cfg), ...(model ? { model } : {}), ...(cfg.command ? { command: cfg.command } : {}), timeoutMs: cfg.agentTimeoutMinutes * 60_000 };
   const { markdown, report } = await run({ ...s, agent, rounds: count(v.rounds, cfg.rounds, 'rounds'), prune: v.prune ?? cfg.prune, challenge: v['no-challenge'] ? false : cfg.challenge });
-  return { markdown, failed: gateFailed(report.standards) };
+  return { markdown, failed: gateFailed(report.standards), agentFailed: agentFailed(report) };
 }
 
 /** Checks what the agent wrote; after a challenge brief, also says which claims were wrong. */
@@ -282,6 +282,14 @@ function restore(root: string, print: (t: string) => void): number {
   return 0;
 }
 
+/** run: prints the report; an error when the agent failed and wrote nothing, else 3 or 0 as the standards say. */
+async function runCommand(v: Values, cfg: Config, s: Settings, print: (t: string) => void): Promise<number> {
+  const r = await runAll(v, cfg, s);
+  print(r.markdown);
+  if (r.agentFailed) throw new Error('the agent failed before it wrote any test; see the report above');
+  return exitFor(r.failed);
+}
+
 /** 3 when a seikika clause at trial gate failed on the result, else 0. */
 function exitFor(gateFailed: boolean): number {
   return gateFailed ? 3 : 0;
@@ -307,9 +315,7 @@ export async function main(args: string[], print: (t: string) => void = (t) => p
   const s = settings(v, cfg, root, log);
   switch (command) {
     case 'run': {
-      const { markdown, failed } = await runAll(v, cfg, s);
-      print(markdown);
-      return exitFor(failed);
+      return runCommand(v, cfg, s, print);
     }
     case 'prepare': {
       const plan = await prepare(s);

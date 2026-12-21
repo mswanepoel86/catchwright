@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addUsage, agentCommand, agentUsage, kickoff, runAgent } from '../src/agents.js';
+import { addUsage, agentCommand, agentError, agentUsage, kickoff, runAgent } from '../src/agents.js';
 
 const job = { root: '/repo', promptPath: '/run/prompt.md', dir: '/run' };
 
@@ -43,4 +43,14 @@ test("usage comes from Claude Code's JSON result, and adds up across rounds", ()
   assert.deepEqual(addUsage(u, { costUsd: 0.08, turns: 3 }), { costUsd: 0.5, turns: 15 }, 'a figure missing on one side is left out of the total');
   assert.deepEqual(addUsage(undefined, u), u);
   assert.deepEqual(addUsage(u, undefined), u);
+});
+
+test('a failed agent run is summed up in one line: the error, else the last line', () => {
+  const r = (code: number, stdout: string, stderr = '', timedOut = false) => ({ code, stdout, stderr, timedOut, ms: 1 });
+  assert.equal(agentError(r(0, 'fine')), undefined);
+  assert.equal(agentError(r(1, '', '\nError: Authentication failed (Request ID: 1)\n\nYour token may be invalid.\n')), 'Error: Authentication failed (Request ID: 1)');
+  assert.equal(agentError(r(2, 'one\ntwo\n')), 'two');
+  assert.equal(agentError(r(1, '', '', true)), 'it timed out');
+  assert.equal(agentError(r(1, '')), undefined);
+  assert.equal(agentError(r(1, `error ${'x'.repeat(300)}`))?.length, 200);
 });

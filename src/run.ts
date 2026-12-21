@@ -3,7 +3,7 @@
 // claims that what survives can't be caught.
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addUsage, agentUsage, runAgent, type AgentSpec, type Usage } from './agents.js';
+import { addUsage, agentError, agentUsage, runAgent, type AgentSpec, type Usage } from './agents.js';
 import { claimFor, judge, worthChallenging, type ChallengeResult } from './challenge.js';
 import { tailLines } from './exec.js';
 import { diffText, snapshot } from './git.js';
@@ -30,6 +30,11 @@ export function withStandards(report: Report, root: string, cfg: SeikikaConfig =
   const v = report.verdict;
   const facts = factsFor(v.langs.map((l) => l.after), v);
   return { ...report, standards: checkStandards(readStandards(root, cfg), facts, v.langs.length > 0) };
+}
+
+/** True when the agent failed and left no test file to check: the run then says nothing about the change. */
+export function agentFailed(r: Report): boolean {
+  return r.agent !== undefined && r.agent.exit !== 0 && r.verdict.kept.length === 0 && r.verdict.dropped.length === 0;
 }
 
 export function writeReport(outDir: string, report: Report): string {
@@ -105,12 +110,13 @@ export function combine(first: Plan, verdicts: Verdict[]): Verdict {
 }
 
 /** The agent's rounds: each aims at what still survives; a bug hunt when nothing survives from the start. */
-async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdicts: Verdict[]; agentMs: number; exit: number; usage?: Usage }> {
+async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdicts: Verdict[]; agentMs: number; exit: number; usage?: Usage; error?: string }> {
   let plan = first;
   const verdicts: Verdict[] = [];
   let agentMs = 0;
   let exit = 0;
   let usage: Usage | undefined;
+  let error: string | undefined;
   for (let round = 1; round <= s.rounds; round++) {
     const missed = plan.langs.reduce((n, l) => n + l.before.mutants.filter((m) => m.status === 'survived' || m.status === 'no_coverage').length, 0);
     const hunt = round === 1 && missed === 0 && plan.hunt === true;
@@ -124,18 +130,19 @@ async function rounds(s: RunSettings, first: Plan): Promise<{ plan: Plan; verdic
     agentMs += r.ms;
     exit = r.code;
     usage = addUsage(usage, agentUsage(s.agent.kind, r.stdout));
+    error = agentError(r);
     if (r.code !== 0 || r.timedOut) s.log(`the agent ${r.timedOut ? 'timed out' : `exited with ${r.code}`}; checking whatever it wrote:\n${tailLines(r, 10)}`);
     const v = await verify(plan, { outDir: s.outDir, prune: s.prune, log: s.log, ...(s.adapters ? { adapters: s.adapters } : {}) });
     verdicts.push(v);
     if (hunt || v.kept.length === 0 || round === s.rounds) break;
     plan = await nextRound(s, plan, v);
   }
-  return { plan, verdicts, agentMs, exit, ...(usage ? { usage } : {}) };
+  return { plan, verdicts, agentMs, exit, ...(usage ? { usage } : {}), ...(error ? { error } : {}) };
 }
 
 export async function run(s: RunSettings): Promise<{ report: Report; markdown: string }> {
   const first = await prepare(s);
-  const { plan, verdicts, agentMs: roundsMs, exit, usage: roundsUsage } = await rounds(s, first);
+  const { plan, verdicts, agentMs: roundsMs, exit, usage: roundsUsage, error } = await rounds(s, first);
   let agentMs = roundsMs;
   let usage = roundsUsage;
   const last = verdicts[verdicts.length - 1];
@@ -150,7 +157,7 @@ export async function run(s: RunSettings): Promise<{ report: Report; markdown: s
   const report: Report = {
     plan: { base: first.base, ...(first.head ? { head: first.head } : {}), sha: first.sha, runs: first.runs, skipped: first.skipped },
     verdict,
-    ...(verdicts.length > 0 ? { agent: { kind: s.agent.kind, ms: agentMs, exit, ...(usage ? { usage } : {}) } } : {}),
+    ...(verdicts.length > 0 ? { agent: { kind: s.agent.kind, ms: agentMs, exit, ...(usage ? { usage } : {}), ...(error ? { error } : {}) } } : {}),
     rounds: Math.max(verdicts.length, 1),
     ...(first.hunt && verdicts.length > 0 ? { hunt: true } : {}),
     ...(challenge ? { challenge: challenge.result } : {}),

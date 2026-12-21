@@ -129,6 +129,18 @@ export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | un
   return out;
 }
 
+/**
+ * Why an agent run failed, in one short line: the first line of its output that says error or
+ * failed, else its last line; undefined when it succeeded. Kept short, since it goes in the report.
+ */
+export function agentError(r: ExecResult): string | undefined {
+  if (r.code === 0 && !r.timedOut) return undefined;
+  if (r.timedOut) return 'it timed out';
+  const lines = `${r.stderr}\n${r.stdout}`.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  const line = lines.find((l) => /\b(error|failed|denied|unauthori[sz]ed|forbidden)\b/i.test(l)) ?? lines[lines.length - 1];
+  return line === undefined ? undefined : line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
 export async function runAgent(spec: AgentSpec, job: AgentJob): Promise<ExecResult> {
   return exec(agentCommand(spec, job));
 }
