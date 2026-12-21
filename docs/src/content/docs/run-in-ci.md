@@ -59,7 +59,7 @@ jobs:
       - name: Install Catchwright
         env:
           # Update this commit SHA when you upgrade Catchwright.
-          CATCHWRIGHT_REF: d8107dcba02e2d1e041d9335b757d9125bc3ae16
+          CATCHWRIGHT_REF: daec92fc90f9631f39f82c50cc79677402e6a5b5
         run: |
           git init "$RUNNER_TEMP/catchwright"
           cd "$RUNNER_TEMP/catchwright"
