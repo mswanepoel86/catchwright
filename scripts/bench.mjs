@@ -46,13 +46,23 @@ export function counts(entry) {
   return { caught: entry.caught, missed: entry.missed, errors: entry.errors, unsteady: entry.unsteady, mutants };
 }
 
-/** Mutants whose status differs, or that are only on one side, as "id: was -> now". */
+/**
+ * Killed and timeout both count as caught. Which one a mutant gets can depend on how busy the
+ * machine is (a mutant that hangs one test and fails another's assertion), so a switch between
+ * the two is not a change; any other switch is.
+ */
+function sameResult(a, b) {
+  const caught = (s) => s === 'killed' || s === 'timeout';
+  return a === b || (caught(a) && caught(b));
+}
+
+/** Mutants whose result differs, or that are only on one side, as "id: was -> now". */
 function mutantChanges(expected, got) {
   const split = (lines) => new Map(lines.map((l) => [l.slice(0, l.lastIndexOf(' ')), l.slice(l.lastIndexOf(' ') + 1)]));
   const a = split(expected);
   const b = split(got);
   const ids = [...new Set([...a.keys(), ...b.keys()])].sort();
-  return ids.filter((id) => a.get(id) !== b.get(id)).map((id) => `${id}: ${a.get(id) ?? 'not planted'} -> ${b.get(id) ?? 'not planted'}`);
+  return ids.filter((id) => !sameResult(a.get(id), b.get(id))).map((id) => `${id}: ${a.get(id) ?? 'not planted'} -> ${b.get(id) ?? 'not planted'}`);
 }
 
 /** What changed between what a case expects and what it got, in words; empty when they match. */

@@ -24,6 +24,10 @@ test('bench: a count that changes fails and says what kind of change it is', asy
   const was = { ...c(1, 1), mutants: ['a:1 killed', 'b:2 survived'] };
   const swapped = { ...c(1, 1), mutants: ['a:1 survived', 'b:2 killed'] };
   assert.deepEqual(b.differences(was, swapped), ['2 mutant(s) changed: a:1: killed -> survived; b:2: survived -> killed'], 'same counts, a swap');
+  const timedOut = { ...was, mutants: ['a:1 timeout', 'b:2 survived'] };
+  assert.deepEqual(b.differences(was, timedOut), [], 'killed and timeout are both caught; which one depends on the machine');
+  const missedKind = { ...was, mutants: ['a:1 killed', 'b:2 no_coverage'] };
+  assert.equal(b.differences(was, missedKind).length, 1, 'any other switch still counts');
   assert.equal(b.kind(was, swapped), 'different results');
   assert.equal(b.kind(was, { ...c(1, 1), mutants: ['a:1 killed', 'c:3 survived'] }), 'different mutants planted');
   assert.deepEqual(b.differences(c(4, 0), c(4, 0)), []);
