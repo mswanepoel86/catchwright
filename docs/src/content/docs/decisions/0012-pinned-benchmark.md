@@ -21,7 +21,9 @@ Five past upstream changes, one per language, are scored again with the real mut
 pinned versions: the project's tests as they stood before the authors added theirs, then with the
 tests Catchwright kept for the change, which are stored in `bench/kept/`. Every count, and each
 mutant's id and status, must match `bench/cases.json`, or the benchmark fails and prints what
-changed. Comparing ids too catches a swap that leaves the counts the same. `npm run bench`
+changed. Comparing ids too catches a swap that leaves the counts the same. A switch between
+killed and timeout isn't a change: both are catches, and which one a mutant gets can depend on
+how busy the runner is (added 21 December 2026, after a weekly run failed on that alone). `npm run bench`
 runs it locally. `.github/workflows/bench.yml` runs it weekly and on demand, one job per case.
 
 ## Reasons
